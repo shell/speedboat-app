@@ -5,6 +5,7 @@ import socket
 import urllib.request
 
 import pytest
+from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 from prometheus_client import CollectorRegistry
 
@@ -91,3 +92,23 @@ def test_metrics_server_serves_and_releases_port(registry):
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind(("127.0.0.1", port))
+
+
+def test_failure_after_response_started_propagates_and_keeps_status(registry, caplog):
+    app = create_app(Settings.from_env({"METRICS_PORT": "0"}), registry=registry)
+
+    @app.get("/midstream")
+    async def midstream():
+        async def gen():
+            yield b"chunk"
+            raise RuntimeError("mid-stream failure")
+
+        return StreamingResponse(gen())
+
+    with TestClient(app) as c:
+        with pytest.raises(RuntimeError, match="mid-stream failure"):
+            c.get("/midstream")
+    assert registry.get_sample_value("bff_http_requests_total", {"route": "other", "method": "GET", "status": "200"}) == 1
+    assert registry.get_sample_value("bff_http_requests_total", {"route": "other", "method": "GET", "status": "500"}) is None
+    recs = [r for r in caplog.records if r.getMessage() == "http.request"]
+    assert len(recs) == 1 and recs[0].fields["status"] == 200

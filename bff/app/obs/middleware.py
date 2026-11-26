@@ -23,8 +23,8 @@ class ObservabilityMiddleware:
 
         raw = dict(scope["headers"]).get(REQUEST_ID_HEADER.lower().encode())
         rid = resolve_request_id(raw.decode("latin-1") if raw else None)
-        # Not reset afterwards: each request runs in its own task, and the
-        # outer 500 handler (ServerErrorMiddleware) still needs the id.
+        # Not reset afterwards: each request runs in its own task, so the id
+        # cannot leak into other requests.
         request_id_var.set(rid)
         status = 500
         response_started = False
@@ -34,6 +34,7 @@ class ObservabilityMiddleware:
             nonlocal status, response_started
             if message["type"] == "http.response.start":
                 status = message["status"]
+                response_started = True
                 message = {**message, "headers": [*message.get("headers", []),
                                                   (REQUEST_ID_HEADER.lower().encode(), rid.encode())]}
             await send(message)
