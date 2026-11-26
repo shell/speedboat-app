@@ -1,4 +1,4 @@
-import { newChat, type Chat, type PlaygroundState } from "./types";
+import { DEFAULT_PARAMS, newChat, type Chat, type Params, type PlaygroundState, type Turn, type Variant } from "./types";
 
 export const STORAGE_KEY = "speedboat.playground";
 export const SCHEMA_VERSION = 1;
@@ -16,10 +16,55 @@ export function serializeState(s: PlaygroundState): string {
   return JSON.stringify({ version: SCHEMA_VERSION, state: { ...s, chats: capChats(s.chats) } });
 }
 
-function isChat(c: unknown): c is Chat {
-  if (!c || typeof c !== "object") return false;
-  const o = c as Record<string, unknown>;
-  return typeof o.id === "string" && Array.isArray(o.turns) && typeof o.updatedAt === "number" && typeof o.params === "object" && o.params !== null;
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const isNumOrNull = (x: unknown) => x === null || typeof x === "number";
+const META_NUM_KEYS = ["ttftMs", "durationMs", "promptTokens", "completionTokens", "costUsd"];
+const STATUSES = ["streaming", "done", "stopped", "error"];
+
+function normParams(p: unknown): Params | null {
+  if (!isObj(p)) return null;
+  const params = { ...DEFAULT_PARAMS, ...p } as Params;
+  if (!Array.isArray(params.stop) || !params.stop.every((s) => typeof s === "string")) params.stop = [];
+  if (typeof params.temperature !== "number" || typeof params.top_p !== "number" || typeof params.max_tokens !== "number") return null;
+  if (!isNumOrNull(params.seed)) return null;
+  return params;
+}
+
+function parseVariant(v: unknown): Variant | null {
+  if (!isObj(v)) return null;
+  const params = normParams(v.params);
+  const m = v.meta;
+  if (
+    !params ||
+    typeof v.id !== "string" || typeof v.model !== "string" || typeof v.systemPrompt !== "string" ||
+    typeof v.content !== "string" || typeof v.createdAt !== "number" ||
+    typeof v.status !== "string" || !STATUSES.includes(v.status) ||
+    !(v.error === null || isObj(v.error)) ||
+    !isObj(m) || typeof m.requestId !== "string" || typeof m.promptTokensEstimate !== "number" ||
+    !META_NUM_KEYS.every((k) => isNumOrNull(m[k]))
+  ) return null;
+  const status = v.status === "streaming" ? "stopped" : (v.status as Variant["status"]);
+  return { ...(v as unknown as Variant), params, status };
+}
+
+function parseChat(c: unknown): Chat | null {
+  if (!isObj(c)) return null;
+  const params = normParams(c.params);
+  if (
+    !params || !Array.isArray(c.turns) ||
+    typeof c.id !== "string" || typeof c.title !== "string" || typeof c.model !== "string" ||
+    typeof c.systemPrompt !== "string" || typeof c.draft !== "string" ||
+    typeof c.createdAt !== "number" || typeof c.updatedAt !== "number"
+  ) return null;
+  const turns: Turn[] = [];
+  for (const t of c.turns) {
+    if (!isObj(t) || typeof t.id !== "string" || typeof t.user !== "string" || !Array.isArray(t.variants)) return null;
+    const variants = t.variants.map(parseVariant);
+    if (variants.length === 0 || variants.some((v) => v === null)) return null;
+    const idx = typeof t.activeIdx === "number" && Number.isFinite(t.activeIdx) ? Math.trunc(t.activeIdx) : 0;
+    turns.push({ id: t.id, user: t.user, variants: variants as Variant[], activeIdx: Math.max(0, Math.min(idx, variants.length - 1)) });
+  }
+  return { ...(c as unknown as Chat), params, turns };
 }
 
 function fresh(init: { newId: () => string; now: number }): PlaygroundState {
@@ -29,29 +74,21 @@ function fresh(init: { newId: () => string; now: number }): PlaygroundState {
 
 export function loadState(raw: string | null, init: { newId: () => string; now: number }): PlaygroundState {
   if (raw === null) return fresh(init);
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    const p = JSON.parse(raw) as { version?: unknown; state?: { chats?: unknown; activeChatId?: unknown } } | null;
+    if (!p || p.version !== SCHEMA_VERSION || !isObj(p.state) || !Array.isArray(p.state.chats)) return fresh(init);
+    const parsed = p.state.chats.map(parseChat).filter((c): c is Chat => c !== null);
+    const chats = capChats(parsed);
+    if (chats.length === 0) return fresh(init);
+    const wanted = p.state.activeChatId;
+    const activeChatId =
+      typeof wanted === "string" && chats.some((c) => c.id === wanted)
+        ? wanted
+        : [...chats].sort((a, b) => b.updatedAt - a.updatedAt)[0].id;
+    return { chats, activeChatId };
   } catch {
     return fresh(init);
   }
-  const p = parsed as { version?: unknown; state?: { chats?: unknown; activeChatId?: unknown } } | null;
-  if (!p || p.version !== SCHEMA_VERSION || !p.state || !Array.isArray(p.state.chats)) return fresh(init);
-
-  const chats = capChats(p.state.chats.filter(isChat)).map((c) => ({
-    ...c,
-    turns: c.turns.map((t) => ({
-      ...t,
-      variants: t.variants.map((v) => (v.status === "streaming" ? { ...v, status: "stopped" as const } : v)),
-    })),
-  }));
-  if (chats.length === 0) return fresh(init);
-  const wanted = p.state.activeChatId;
-  const activeChatId =
-    typeof wanted === "string" && chats.some((c) => c.id === wanted)
-      ? wanted
-      : [...chats].sort((a, b) => b.updatedAt - a.updatedAt)[0].id;
-  return { chats, activeChatId };
 }
 
 export function safeWrite(storage: Pick<Storage, "setItem">, key: string, value: string): boolean {

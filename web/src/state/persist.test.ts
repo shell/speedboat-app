@@ -58,4 +58,39 @@ describe("persist", () => {
     expect(safeWrite({ setItem: (k, v) => void m.set(k, v) }, "k", "v")).toBe(true);
     expect(m.get("k")).toBe("v");
   });
+
+  const wrap = (chats: unknown[]) => JSON.stringify({ version: 1, state: { chats, activeChatId: "good" } });
+  const withTurn = (variants: number, activeIdx: number) => {
+    let s: PlaygroundState = { chats: [newChat("c", 1)], activeChatId: "c" };
+    s = reducer(s, { type: "turn/send", turnId: "t", variantId: "v0", user: "hi", requestId: "r", promptTokensEstimate: 1, now: 2 });
+    for (let i = 1; i < variants; i++) {
+      s = reducer(s, { type: "variant/delta", variantId: `v${i - 1}`, text: "x" });
+      s = reducer(s, { type: "turn/rerun", variantId: `v${i}`, requestId: "r", promptTokensEstimate: 1, now: 3 });
+    }
+    const chat = s.chats[0];
+    return { ...chat, turns: [{ ...chat.turns[0], activeIdx }] };
+  };
+
+  test("drops chats with malformed nested data, keeps valid ones", () => {
+    const good = newChat("good", 1);
+    for (const bad of [
+      { ...newChat("b", 2), turns: [null] },
+      { ...newChat("b", 2), turns: [{ id: "t", user: "u" }] },
+      { ...newChat("b", 2), title: 5 },
+      { ...withTurn(1, 0), turns: [{ ...withTurn(1, 0).turns[0], variants: [{ id: "v" }] }] },
+    ]) {
+      const s = loadState(wrap([good, bad]), init);
+      expect(s.chats.map((c) => c.id)).toEqual(["good"]);
+    }
+  });
+
+  test("normalises params missing stop", () => {
+    const c = { ...newChat("good", 1), params: { temperature: 0.1, top_p: 1, max_tokens: 5, seed: null } };
+    expect(loadState(wrap([c]), init).chats[0].params.stop).toEqual([]);
+  });
+
+  test("clamps activeIdx into range", () => {
+    expect(loadState(wrap([{ ...withTurn(2, 7), id: "good" }]), init).chats[0].turns[0].activeIdx).toBe(1);
+    expect(loadState(wrap([{ ...withTurn(2, -4), id: "good" }]), init).chats[0].turns[0].activeIdx).toBe(0);
+  });
 });
