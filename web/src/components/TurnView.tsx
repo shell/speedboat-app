@@ -1,7 +1,7 @@
 import type { Model } from "../lib/api";
-import { errorCopy } from "../lib/errorCopy";
 import { useCopy } from "../hooks/useCopy";
 import type { Turn } from "../state/types";
+import { ErrorNotice } from "./ErrorNotice";
 import { Markdown } from "./Markdown";
 import { VariantMeta } from "./VariantMeta";
 
@@ -31,14 +31,7 @@ export function TurnView({ turn, isLast, busy, models, onRerun }: Props) {
         {v.status === "stopped" && !v.content && <p className="msg-empty">Stopped before the first token.</p>}
 
         {v.status === "error" && v.error && (
-          <div className="variant-error" role="alert">
-            <span>{errorCopy(v.error)}</span>
-            {v.error.requestId && (
-              <span className="variant-error-id">
-                Request ID <code>{v.error.requestId}</code>
-              </span>
-            )}
-          </div>
+          <ErrorNotice error={v.error} onRetry={isLast ? onRerun : undefined} disabled={busy} />
         )}
 
         <div className="msg-footer">

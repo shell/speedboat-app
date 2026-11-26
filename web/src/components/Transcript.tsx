@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Model } from "../lib/api";
-import { errorCopy } from "../lib/errorCopy";
 import { isUpwardScrollKey, nextStick } from "../lib/scroll";
 import type { Chat } from "../state/types";
 import { TurnView } from "./TurnView";
@@ -19,7 +18,7 @@ function announcement(chat: Chat): string {
     case "stopped":
       return "Response stopped.";
     case "error":
-      return v.error ? errorCopy(v.error) : "Request failed.";
+      return "Response failed.";
   }
 }
 

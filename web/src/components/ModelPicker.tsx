@@ -1,5 +1,5 @@
 import type { ApiErrorShape, Model } from "../lib/api";
-import { errorCopy } from "../lib/errorCopy";
+import { ErrorNotice } from "./ErrorNotice";
 import { modelLabel } from "../lib/models";
 
 type Props = {
@@ -27,13 +27,7 @@ export function ModelPicker({ status, models, error, retry, value, onChange }: P
     return (
       <div className="field model-picker">
         <span className="field-label">Model</span>
-        <div className="picker-error" role="alert">
-          <span>{errorCopy(error)}</span>
-          {error.requestId && <code className="picker-error-id">{error.requestId}</code>}
-          <button type="button" className="btn btn-secondary btn-compact" onClick={retry}>
-            Retry
-          </button>
-        </div>
+        <ErrorNotice error={error} onRetry={retry} />
       </div>
     );
   }

@@ -1,16 +1,18 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Faults } from "./lib/api";
+import { useConfig } from "./hooks/useConfig";
 import { useModels } from "./hooks/useModels";
 import { useRunner } from "./hooks/useRunner";
 import { usePlayground } from "./state/PlaygroundContext";
 import { Composer } from "./components/Composer";
 import { EmptyState } from "./components/EmptyState";
+import { Footer } from "./components/Footer";
 import { Header } from "./components/Header";
 import { Sidebar } from "./components/Sidebar";
 import { SystemPrompt } from "./components/SystemPrompt";
+import { ToastProvider } from "./components/Toast";
 import { Transcript } from "./components/Transcript";
 
-// Task 13 replaces this with the fault panel's selection.
 const NO_FAULTS: Faults = { simulate: null, dropAfter: null };
 
 function isEditable(t: EventTarget | null): boolean {
@@ -19,9 +21,20 @@ function isEditable(t: EventTarget | null): boolean {
 }
 
 export default function App() {
+  return (
+    <ToastProvider>
+      <AppView />
+    </ToastProvider>
+  );
+}
+
+function AppView() {
   const { state, activeChat, dispatch } = usePlayground();
   const models = useModels();
-  const runner = useRunner(NO_FAULTS, models.models);
+  const config = useConfig();
+  // Sticky until cleared: lives for the page session, not persisted across reloads.
+  const [faults, setFaults] = useState<Faults>(NO_FAULTS);
+  const runner = useRunner(config.faultsEnabled ? faults : NO_FAULTS, models.models);
   const composer = useRef<HTMLTextAreaElement>(null);
 
   const focusComposer = (caretToEnd = false) => {
@@ -127,6 +140,7 @@ export default function App() {
           canSend={activeChat.model !== ""}
           hint={hint}
         />
+        <Footer config={config} faults={faults} onFaults={setFaults} />
       </main>
     </div>
   );
