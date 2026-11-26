@@ -1,3 +1,133 @@
+import { useEffect, useRef } from "react";
+import type { Faults } from "./lib/api";
+import { useModels } from "./hooks/useModels";
+import { useRunner } from "./hooks/useRunner";
+import { usePlayground } from "./state/PlaygroundContext";
+import { Composer } from "./components/Composer";
+import { EmptyState } from "./components/EmptyState";
+import { Header } from "./components/Header";
+import { Sidebar } from "./components/Sidebar";
+import { SystemPrompt } from "./components/SystemPrompt";
+import { Transcript } from "./components/Transcript";
+
+// Task 13 replaces this with the fault panel's selection.
+const NO_FAULTS: Faults = { simulate: null, dropAfter: null };
+
+function isEditable(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  return t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT";
+}
+
 export default function App() {
-  return <h1>Parasail Playground</h1>;
+  const { state, activeChat, dispatch } = usePlayground();
+  const models = useModels();
+  const runner = useRunner(NO_FAULTS, models.models);
+  const composer = useRef<HTMLTextAreaElement>(null);
+
+  const focusComposer = (caretToEnd = false) => {
+    // After a state change the textarea re-renders with the new value; focus on the next frame.
+    requestAnimationFrame(() => {
+      const el = composer.current;
+      if (!el) return;
+      el.focus();
+      if (caretToEnd) el.setSelectionRange(el.value.length, el.value.length);
+    });
+  };
+
+  const stop = () => {
+    runner.stop();
+    focusComposer();
+  };
+
+  const { streaming, stop: stopRun } = runner;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && streaming) {
+        e.preventDefault();
+        stopRun();
+        composer.current?.focus();
+      } else if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable(e.target)) {
+        e.preventDefault();
+        composer.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [streaming, stopRun]);
+
+  const activeStreaming = activeChat.turns.some((t) => t.variants.some((v) => v.status === "streaming"));
+  const hint = runner.streaming
+    ? activeStreaming
+      ? "Streaming. Esc to stop."
+      : "A response is still streaming in another chat. Esc to stop it."
+    : activeChat.model
+      ? "Enter to send, Shift+Enter for a new line"
+      : models.status === "loading"
+        ? "Loading models…"
+        : "Pick a model to send.";
+
+  return (
+    <div className="app">
+      <Sidebar
+        onSelectChat={(id) => dispatch({ type: "chat/select", id })}
+        onNewChat={() => {
+          // An untouched chat is already "new": reuse it instead of stacking empty entries.
+          if (activeChat.turns.length > 0) {
+            dispatch({ type: "chat/new", id: crypto.randomUUID(), now: Date.now(), model: activeChat.model });
+          }
+          focusComposer();
+        }}
+        onDeleteChat={(id) => {
+          const chat = state.chats.find((c) => c.id === id);
+          if (!chat) return;
+          if (chat.turns.some((t) => t.variants.some((v) => v.status === "streaming"))) runner.stop();
+          // Never leave the list empty: create the replacement first, then delete.
+          if (state.chats.length === 1) {
+            dispatch({ type: "chat/new", id: crypto.randomUUID(), now: Date.now(), model: chat.model });
+          }
+          dispatch({ type: "chat/delete", id });
+          focusComposer();
+        }}
+      />
+      <main className="main">
+        <Header models={models} />
+        <SystemPrompt
+          key={activeChat.id}
+          value={activeChat.systemPrompt}
+          onChange={(text) => dispatch({ type: "chat/setSystemPrompt", text })}
+        />
+        {activeChat.turns.length === 0 ? (
+          <EmptyState
+            onPick={(text) => {
+              dispatch({ type: "chat/setDraft", text });
+              focusComposer(true);
+            }}
+          />
+        ) : (
+          <Transcript
+            chat={activeChat}
+            busy={runner.streaming}
+            models={models.models}
+            onRerun={() => {
+              runner.rerun();
+              focusComposer();
+            }}
+          />
+        )}
+        <Composer
+          inputRef={composer}
+          value={activeChat.draft}
+          onChange={(text) => dispatch({ type: "chat/setDraft", text })}
+          onSend={() => {
+            runner.send(activeChat.draft);
+            focusComposer();
+          }}
+          onStop={stop}
+          streaming={runner.streaming}
+          canSend={activeChat.model !== ""}
+          hint={hint}
+        />
+      </main>
+    </div>
+  );
 }
