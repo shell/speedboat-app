@@ -72,9 +72,17 @@ function AppView() {
   };
 
   const { streaming, stop: stopRun } = runner;
+  const rerunRef = useRef(() => {});
+  rerunRef.current = () => {
+    runner.rerun();
+    focusComposer();
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && streaming) {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) {
+        e.preventDefault();
+        rerunRef.current();
+      } else if (e.key === "Escape" && streaming) {
         e.preventDefault();
         stopRun();
         composer.current?.focus();

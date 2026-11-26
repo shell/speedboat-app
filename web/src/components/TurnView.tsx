@@ -1,9 +1,12 @@
 import type { Model } from "../lib/api";
+import { useState } from "react";
 import { useCopy } from "../hooks/useCopy";
 import type { Turn } from "../state/types";
+import { CompareView } from "./CompareView";
 import { ErrorNotice } from "./ErrorNotice";
 import { Markdown } from "./Markdown";
 import { VariantMeta } from "./VariantMeta";
+import { VariantPager } from "./VariantPager";
 
 type Props = { turn: Turn; isLast: boolean; busy: boolean; models: Model[]; onRerun(): void };
 
@@ -11,6 +14,10 @@ export function TurnView({ turn, isLast, busy, models, onRerun }: Props) {
   const v = turn.variants[turn.activeIdx];
   const [copyState, copy] = useCopy();
   const isStreaming = v.status === "streaming";
+  const [compare, setCompare] = useState(false);
+  const multi = turn.variants.length >= 2;
+  const turnStreaming = turn.variants.some((x) => x.status === "streaming");
+  const comparing = compare && multi;
   const pricing = models.find((m) => m.id === v.model)?.pricing;
 
   return (
@@ -27,16 +34,36 @@ export function TurnView({ turn, isLast, busy, models, onRerun }: Props) {
           {v.status === "error" && v.content && <span className="tag tag-danger">Incomplete</span>}
         </div>
 
-        {v.content ? <Markdown content={v.content} /> : isStreaming && <span className="caret" aria-hidden="true" />}
-        {v.status === "stopped" && !v.content && <p className="msg-empty">Stopped before the first token.</p>}
+        {comparing ? (
+          <CompareView turn={turn} models={models} />
+        ) : (
+          <>
+          {v.content ? <Markdown content={v.content} /> : isStreaming && <span className="caret" aria-hidden="true" />}
+          {v.status === "stopped" && !v.content && <p className="msg-empty">Stopped before the first token.</p>}
 
-        {v.status === "error" && v.error && (
-          <ErrorNotice error={v.error} onRetry={isLast ? onRerun : undefined} disabled={busy} />
+          {v.status === "error" && v.error && (
+            <ErrorNotice error={v.error} onRetry={isLast ? onRerun : undefined} disabled={busy} />
+          )}
+          </>
         )}
 
         <div className="msg-footer">
-          <VariantMeta variant={v} pricing={pricing} />
+          {comparing ? <span /> : <VariantMeta variant={v} pricing={pricing} />}
           <div className="msg-actions">
+            {multi && (
+              <>
+                <VariantPager turn={turn} disabled={turnStreaming} />
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-compact"
+                  aria-pressed={comparing}
+                  disabled={turnStreaming}
+                  onClick={() => setCompare(!compare)}
+                >
+                  Compare
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="btn btn-ghost btn-compact"
