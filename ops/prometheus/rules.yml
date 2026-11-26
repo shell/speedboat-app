@@ -1,0 +1,47 @@
+groups:
+  - name: recording
+    rules:
+      - record: job:bff_http_requests:rate1m
+        expr: sum by (route, status) (rate(bff_http_requests_total[1m]))
+      - record: job:upstream_error_ratio:rate5m
+        expr: |
+          sum(rate(upstream_requests_total{status=~"5..|429|error"}[5m]))
+          /
+          sum(rate(upstream_requests_total[5m]))
+      - record: model:llm_ttft_seconds:p50_5m
+        expr: histogram_quantile(0.50, sum by (le, model) (rate(llm_ttft_seconds_bucket[5m])))
+      - record: model:llm_ttft_seconds:p95_5m
+        expr: histogram_quantile(0.95, sum by (le, model) (rate(llm_ttft_seconds_bucket[5m])))
+  - name: alerts
+    rules:
+      - alert: UpstreamErrorRateHigh
+        expr: job:upstream_error_ratio:rate5m > 0.05
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "Upstream error ratio above 5%: check upstream_requests_total by status and the Parasail status page first."
+      - alert: TTFTp95High
+        expr: model:llm_ttft_seconds:p95_5m > 2
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "TTFT p95 above 2s: check which model is slow and upstream latency before blaming the BFF."
+      - alert: StreamDropRateHigh
+        expr: |
+          sum(rate(llm_stream_outcomes_total{outcome=~"upstream_dropped|upstream_error"}[5m]))
+          /
+          sum(rate(llm_stream_outcomes_total[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "Over 5% of streams end in upstream drop or error: check llm_stream_outcomes_total by outcome and upstream connectivity."
+      - alert: UpstreamUnauthorized
+        expr: increase(upstream_requests_total{status=~"401|403"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: page
+        annotations:
+          summary: "Upstream returned 401/403: check that PARASAIL_API_KEY is valid and not revoked."

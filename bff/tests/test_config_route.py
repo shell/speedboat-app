@@ -1,0 +1,22 @@
+from app.dashboard import build_dashboard_url
+
+import httpx
+
+
+def handler(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(500)
+
+
+def test_config_with_dashboard(make_client):
+    client, _ = make_client(handler, prometheus_public_url="http://localhost:9091", faults_enabled=True)
+    r = client.get("/api/config")
+    assert r.status_code == 200
+    assert r.json() == {
+        "faults_enabled": True,
+        "dashboard_url": build_dashboard_url("http://localhost:9091"),
+    }
+
+
+def test_config_without_dashboard(make_client):
+    client, _ = make_client(handler)
+    assert client.get("/api/config").json() == {"faults_enabled": False, "dashboard_url": None}

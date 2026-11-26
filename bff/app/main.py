@@ -11,6 +11,7 @@ from .obs.logging import configure_logging
 from .obs.metrics import Metrics
 from .obs.middleware import ObservabilityMiddleware
 from .routes import chat as chat_routes
+from .routes import meta as meta_routes
 from .routes import models as models_routes
 from .settings import Settings
 from .upstream import UpstreamClient
@@ -56,6 +57,7 @@ def create_app(
 
     app.include_router(models_routes.router)
     app.include_router(chat_routes.router)
+    app.include_router(meta_routes.router)
 
     @app.get("/healthz")
     async def healthz():

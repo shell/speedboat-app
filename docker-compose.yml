@@ -14,3 +14,36 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+
+  app:
+    build:
+      context: ./bff
+    environment:
+      PARASAIL_BASE_URL: ${PARASAIL_BASE_URL:-http://mock:3001}
+      PARASAIL_API_KEY: ${PARASAIL_API_KEY:-psk-mock-mockkey}
+      BFF_ENABLE_FAULTS: ${BFF_ENABLE_FAULTS:-true}
+      PROMETHEUS_PUBLIC_URL: ${PROMETHEUS_PUBLIC_URL:-http://localhost:9091}
+      METRICS_PORT: ${METRICS_PORT:-9464}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    expose:
+      - "8000"
+      - "9464"
+    depends_on:
+      mock:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz').read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./ops/prometheus:/etc/prometheus:ro
+    depends_on:
+      - app
+    restart: unless-stopped
