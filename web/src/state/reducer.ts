@@ -1,4 +1,5 @@
-import { DEFAULT_TITLE, newChat, type Action, type Chat, type PlaygroundState, type Variant } from "./types";
+import type { SharePayload } from "../lib/share";
+import { DEFAULT_TITLE, newChat, type Action, type Chat, type PlaygroundState, type Turn, type Variant } from "./types";
 
 function mapChat(s: PlaygroundState, id: string | null, f: (c: Chat) => Chat): PlaygroundState {
   return { ...s, chats: s.chats.map((c) => (c.id === id ? f(c) : c)) };
@@ -41,11 +42,52 @@ function snapshot(c: Chat, a: { variantId: string; requestId: string; promptToke
   };
 }
 
+function importChat(id: string, p: SharePayload, now: number): Chat {
+  const turns: Turn[] = [];
+  let draft = p.draft ?? "";
+  for (let i = 0; i < p.messages.length; i++) {
+    const m = p.messages[i];
+    if (m.role !== "user") continue;
+    const next = p.messages[i + 1];
+    const reply = next?.role === "assistant" ? next.content : null;
+    if (reply === null && i === p.messages.length - 1 && draft === "") {
+      draft = m.content;
+      continue;
+    }
+    const turnId = `${id}-t${turns.length}`;
+    turns.push({ id: turnId, user: m.content, variants: [snapshotShared(`${turnId}-v0`, p, reply ?? "", now)], activeIdx: 0 });
+  }
+  return {
+    ...newChat(id, now, p.model),
+    title: turns[0] ? makeTitle(turns[0].user) || DEFAULT_TITLE : DEFAULT_TITLE,
+    params: { ...p.params, stop: [...p.params.stop] },
+    systemPrompt: p.system,
+    draft,
+    turns,
+  };
+}
+
+function snapshotShared(id: string, p: SharePayload, content: string, now: number): Variant {
+  return {
+    id,
+    model: p.model,
+    params: { ...p.params, stop: [...p.params.stop] },
+    systemPrompt: p.system,
+    content,
+    status: "done",
+    error: null,
+    meta: { requestId: "", promptTokensEstimate: 0, ttftMs: null, durationMs: null, promptTokens: null, completionTokens: null, costUsd: null },
+    createdAt: now,
+  };
+}
+
 export function reducer(state: PlaygroundState, action: Action): PlaygroundState {
   const active = state.activeChatId;
   switch (action.type) {
     case "chat/new":
       return { chats: [newChat(action.id, action.now, action.model), ...state.chats], activeChatId: action.id };
+    case "chat/importShared":
+      return { chats: [importChat(action.id, action.payload, action.now), ...state.chats], activeChatId: action.id };
     case "chat/select":
       return state.chats.some((c) => c.id === action.id) ? { ...state, activeChatId: action.id } : state;
     case "chat/delete": {

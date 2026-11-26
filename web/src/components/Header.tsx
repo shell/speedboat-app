@@ -2,6 +2,7 @@ import type { useModels } from "../hooks/useModels";
 import { usePlayground } from "../state/PlaygroundContext";
 import { ModelPicker } from "./ModelPicker";
 import { ParamsPanel } from "./ParamsPanel";
+import { ShareButton } from "./ShareButton";
 
 export function Header({ models }: { models: ReturnType<typeof useModels> }) {
   const { activeChat, dispatch } = usePlayground();
@@ -21,6 +22,7 @@ export function Header({ models }: { models: ReturnType<typeof useModels> }) {
           params={activeChat.params}
           onChange={(params) => dispatch({ type: "chat/setParams", params })}
         />
+        <ShareButton />
       </div>
     </header>
   );

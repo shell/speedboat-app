@@ -1143,3 +1143,23 @@ textarea::placeholder {
     width: min(20rem, calc(100vw - 2 * var(--space-4)));
   }
 }
+
+.share-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  max-width: var(--content-max);
+  margin: var(--space-3) auto 0;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--state-danger);
+  border-radius: var(--radius-card);
+}
+
+.share-banner p {
+  margin: 0;
+}
+
+.share-button {
+  flex-shrink: 0;
+}

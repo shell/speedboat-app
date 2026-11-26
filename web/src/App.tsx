@@ -10,7 +10,8 @@ import { Footer } from "./components/Footer";
 import { Header } from "./components/Header";
 import { Sidebar } from "./components/Sidebar";
 import { SystemPrompt } from "./components/SystemPrompt";
-import { ToastProvider } from "./components/Toast";
+import { ToastProvider, useToast } from "./components/Toast";
+import { decodeShare } from "./lib/share";
 import { Transcript } from "./components/Transcript";
 
 const NO_FAULTS: Faults = { simulate: null, dropAfter: null };
@@ -36,6 +37,24 @@ function AppView() {
   const [faults, setFaults] = useState<Faults>(NO_FAULTS);
   const runner = useRunner(config.faultsEnabled ? faults : NO_FAULTS, models.models);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const toast = useToast();
+  const [shareInvalid, setShareInvalid] = useState(false);
+
+  // Import a share link once on startup. The ref guards StrictMode's double effect run, and the
+  // hash is cleared before decoding so a reload never imports twice.
+  const importStarted = useRef(false);
+  useEffect(() => {
+    if (importStarted.current) return;
+    importStarted.current = true;
+    const m = /^#s=(.*)$/.exec(window.location.hash);
+    if (!m) return;
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+    void decodeShare(m[1]).then((payload) => {
+      if (!payload) return setShareInvalid(true);
+      dispatch({ type: "chat/importShared", id: crypto.randomUUID(), payload, now: Date.now() });
+      toast("Opened a shared chat. Your edits stay in this browser.");
+    });
+  }, [dispatch, toast]);
 
   const focusComposer = (caretToEnd = false) => {
     // After a state change the textarea re-renders with the new value; focus on the next frame.
@@ -104,6 +123,14 @@ function AppView() {
       />
       <main className="main">
         <Header models={models} />
+        {shareInvalid && (
+          <div className="share-banner" role="status">
+            <p>This share link is invalid or incomplete.</p>
+            <button type="button" className="btn btn-ghost btn-compact" onClick={() => setShareInvalid(false)}>
+              Dismiss
+            </button>
+          </div>
+        )}
         <SystemPrompt
           key={activeChat.id}
           value={activeChat.systemPrompt}

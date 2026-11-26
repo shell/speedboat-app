@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { reducer } from "./reducer";
 import { newChat, type PlaygroundState } from "./types";
+import { loadState, serializeState } from "./persist";
+import type { SharePayload } from "../lib/share";
 
 const base = (): PlaygroundState => {
   const c = { ...newChat("a", 1, "m1"), systemPrompt: "sys" };
@@ -107,5 +109,61 @@ describe("reducer", () => {
   test("setParams merges partial", () => {
     const s = reducer(base(), { type: "chat/setParams", params: { max_tokens: 9 } });
     expect(s.chats[0].params).toEqual({ temperature: 0.7, top_p: 1, max_tokens: 9, stop: [], seed: null });
+  });
+});
+
+describe("chat/importShared", () => {
+  const payload: SharePayload = {
+    v: 1,
+    model: "org/m",
+    params: { temperature: 0.1, top_p: 0.5, max_tokens: 64, stop: ["x"], seed: 3 },
+    system: "sys",
+    messages: [
+      { role: "user", content: "q1" },
+      { role: "assistant", content: "a1" },
+      { role: "user", content: "q2" },
+      { role: "assistant", content: "a2" },
+      { role: "user", content: "pending" },
+    ],
+  };
+  const imp = (s: PlaygroundState, p: SharePayload = payload) =>
+    reducer(s, { type: "chat/importShared", id: "new", payload: p, now: 99 });
+
+  test("creates a new active chat without touching existing ones", () => {
+    const before = base();
+    const s = imp(before);
+    expect(s.activeChatId).toBe("new");
+    expect(s.chats).toHaveLength(2);
+    expect(s.chats[1]).toBe(before.chats[0]);
+    const c = s.chats[0];
+    expect(c).toMatchObject({ id: "new", model: "org/m", systemPrompt: "sys", title: "q1", createdAt: 99, updatedAt: 99 });
+    expect(c.params).toEqual(payload.params);
+  });
+
+  test("builds turns with done variants and a trailing user as draft", () => {
+    const c = imp(base()).chats[0];
+    expect(c.turns).toHaveLength(2);
+    expect(c.draft).toBe("pending");
+    const v = c.turns[1].variants[0];
+    expect(c.turns[1]).toMatchObject({ user: "q2", activeIdx: 0 });
+    expect(v).toMatchObject({ content: "a2", status: "done", error: null, model: "org/m", systemPrompt: "sys" });
+    expect(v.meta).toEqual({ requestId: "", promptTokensEstimate: 0, ttftMs: null, durationMs: null, promptTokens: null, completionTokens: null, costUsd: null });
+  });
+
+  test("explicit draft is used", () => {
+    const c = imp(base(), { ...payload, messages: [], draft: "start here" }).chats[0];
+    expect(c.turns).toHaveLength(0);
+    expect(c.draft).toBe("start here");
+    expect(c.title).toBe("New chat");
+  });
+
+  test("survives serialize and load unchanged in turn and variant count", () => {
+    const s = imp(base());
+    const loaded = loadState(serializeState(s), { newId: () => "x", now: 1 });
+    const c = loaded.chats.find((k) => k.id === "new")!;
+    expect(c).toBeDefined();
+    expect(c.turns.length).toBe(2);
+    expect(c.turns.map((t) => t.variants.length)).toEqual([1, 1]);
+    expect(c.turns[0].variants[0].status).toBe("done");
   });
 });

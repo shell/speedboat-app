@@ -1,4 +1,5 @@
 import type { ApiErrorShape } from "../lib/api";
+import type { SharePayload } from "../lib/share";
 
 export type Params = { temperature: number; top_p: number; max_tokens: number; stop: string[]; seed: number | null };
 export const DEFAULT_PARAMS: Params = { temperature: 0.7, top_p: 1, max_tokens: 512, stop: [], seed: null };
@@ -56,6 +57,7 @@ export function newChat(id: string, now: number, model = ""): Chat {
 
 export type Action =
   | { type: "chat/new"; id: string; now: number; model?: string }
+  | { type: "chat/importShared"; id: string; payload: SharePayload; now: number }
   | { type: "chat/select"; id: string }
   | { type: "chat/delete"; id: string }
   | { type: "chat/setModel"; model: string }
