@@ -1,0 +1,176 @@
+import json
+
+import anyio
+import httpx
+import pytest
+
+from app.chat_stream import StreamStats, relay_stream
+from app.sse import SseParser
+
+USAGE = {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}
+
+
+def frame(payload) -> bytes:
+    return b"data: " + (payload if isinstance(payload, str) else json.dumps(payload)).encode() + b"\n\n"
+
+
+def content(text: str) -> dict:
+    return {"choices": [{"index": 0, "delta": {"content": text}}]}
+
+
+async def collect(gen) -> list[str]:
+    parser = SseParser()
+    out = []
+    async for chunk in gen:
+        out.extend(parser.feed(chunk))
+    return out
+
+
+def run(upstream, *, drop_after=None, clock=None):
+    stats = StreamStats(model_label="m", started_at=0.0)
+    finished = []
+    kwargs = {"clock": clock} if clock else {}
+    gen = relay_stream(upstream, stats, request_id="rid12345", drop_after=drop_after,
+                       on_finish=finished.append, **kwargs)
+    return gen, stats, finished
+
+
+@pytest.mark.anyio
+async def test_read_timeout_midstream_emits_error_event():
+    async def agen():
+        yield frame(content("a"))
+        raise httpx.ReadTimeout("slow")
+
+    upstream = httpx.Response(200, content=agen())
+    gen, stats, finished = run(upstream)
+    got = await collect(gen)
+    err = json.loads(got[-1])["error"]
+    assert err["type"] == "upstream_dropped" and err["request_id"] == "rid12345"
+    assert stats.outcome == "upstream_dropped" and stats.error_type == "upstream_dropped"
+    assert stats.chunks == 1 and finished == [stats] and upstream.is_closed
+
+
+@pytest.mark.anyio
+async def test_client_abort_marks_client_aborted_and_closes_upstream():
+    async def agen():
+        for i in range(5):
+            yield frame(content(str(i)))
+        yield frame("[DONE]")
+
+    upstream = httpx.Response(200, content=agen())
+    gen, stats, finished = run(upstream)
+    await gen.__anext__()
+    await gen.aclose()
+    assert stats.outcome == "client_aborted" and upstream.is_closed and finished == [stats]
+
+
+@pytest.mark.anyio
+async def test_drop_after_cuts_stream():
+    async def agen():
+        for i in range(5):
+            yield frame(content(str(i)))
+        yield frame("[DONE]")
+
+    upstream = httpx.Response(200, content=agen())
+    gen, stats, finished = run(upstream, drop_after=2)
+    got = await collect(gen)
+    assert [json.loads(p) for p in got[:2]] == [content("0"), content("1")]
+    assert len(got) == 3 and json.loads(got[2])["error"]["type"] == "upstream_dropped"
+    assert stats.injected is True and stats.outcome == "upstream_dropped"
+    assert finished == [stats] and upstream.is_closed
+
+
+@pytest.mark.anyio
+async def test_ttft_and_usage_captured():
+    now = [0.0]
+
+    async def agen():
+        now[0] = 1.0
+        yield frame({"choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}}]})
+        now[0] = 2.0
+        yield frame(content("Hi"))
+        now[0] = 3.0
+        yield frame(content(" there"))
+        yield frame({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": USAGE})
+        yield frame("[DONE]")
+
+    upstream = httpx.Response(200, content=agen())
+    gen, stats, finished = run(upstream, clock=lambda: now[0])
+    got = await collect(gen)
+    assert got[-1] == "[DONE]" and len(got) == 5
+    assert stats.first_token_at == 2.0 and stats.chunks == 2
+    assert stats.usage == USAGE and stats.outcome == "completed" and stats.error_type is None
+    assert finished == [stats] and upstream.is_closed
+
+
+class HangingStream(httpx.AsyncByteStream):
+    """Yields one event then blocks; its close needs a checkpoint, like a pooled connection."""
+
+    def __init__(self):
+        self.released = False
+        self.blocked = anyio.Event()
+
+    async def __aiter__(self):
+        yield frame(content("a"))
+        self.blocked.set()
+        await anyio.sleep_forever()
+
+    async def aclose(self):
+        await anyio.sleep(0)  # re-cancelled here unless the caller shields the close
+        self.released = True
+
+
+@pytest.mark.anyio
+async def test_cancellation_midstream_is_client_aborted_and_close_is_shielded():
+    stream = HangingStream()
+    upstream = httpx.Response(200, stream=stream)
+    gen, stats, finished = run(upstream)
+
+    async def consume():
+        async for _ in gen:
+            pass
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(consume)
+        await stream.blocked.wait()
+        tg.cancel_scope.cancel()
+
+    assert stats.outcome == "client_aborted" and stats.chunks == 1
+    assert stream.released and finished == [stats]
+
+
+@pytest.mark.anyio
+async def test_abort_while_sending_done_keeps_completed():
+    async def agen():
+        yield frame("[DONE]")
+
+    upstream = httpx.Response(200, content=agen())
+    gen, stats, finished = run(upstream)
+    assert await gen.__anext__() == b"data: [DONE]\n\n"
+    await gen.aclose()
+    assert stats.outcome == "completed" and finished == [stats] and upstream.is_closed
+
+
+@pytest.mark.anyio
+async def test_drop_after_zero_sends_only_error_event():
+    async def agen():
+        yield frame(content("a"))
+        yield frame("[DONE]")
+
+    upstream = httpx.Response(200, content=agen())
+    gen, stats, finished = run(upstream, drop_after=0)
+    got = await collect(gen)
+    assert len(got) == 1 and json.loads(got[0])["error"]["type"] == "upstream_dropped"
+    assert stats.injected is True and stats.chunks == 0 and finished == [stats] and upstream.is_closed
+
+
+@pytest.mark.anyio
+async def test_multiline_data_payload_reframed_per_line():
+    async def agen():
+        yield b"data: line1\ndata: line2\n\n"
+        yield frame("[DONE]")
+
+    upstream = httpx.Response(200, content=agen())
+    gen, _, _ = run(upstream)
+    chunks = [c async for c in gen]
+    assert chunks[0] == b"data: line1\ndata: line2\n\n"

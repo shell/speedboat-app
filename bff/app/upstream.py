@@ -18,14 +18,49 @@ class UpstreamClient:
             headers["X-Request-ID"] = rid
         return headers
 
+    @staticmethod
+    def _params(simulate: int | None) -> dict | None:
+        return {"_simulate": simulate} if simulate is not None else None
+
+    def _count(self, endpoint: str, status: str) -> None:
+        self._metrics.upstream_requests.labels(endpoint=endpoint, status=status).inc()
+
     async def get_models(self, *, simulate: int | None = None) -> dict:
-        params = {"_simulate": simulate} if simulate is not None else None
         try:
-            resp = await self._client.get("/v1/models", headers=self._headers(), params=params)
+            resp = await self._client.get("/v1/models", headers=self._headers(), params=self._params(simulate))
         except httpx.TransportError:
-            self._metrics.upstream_requests.labels(endpoint="models", status="error").inc()
+            self._count("models", "error")
             raise transport_error()
-        self._metrics.upstream_requests.labels(endpoint="models", status=str(resp.status_code)).inc()
+        self._count("models", str(resp.status_code))
         if not resp.is_success:
             raise normalize_upstream_error(resp.status_code, resp.content)
         return resp.json()
+
+    async def open_chat_stream(self, body: dict, *, simulate: int | None = None) -> httpx.Response:
+        """Open the upstream SSE stream; the caller owns (and must close) the response.
+
+        Non-2xx responses are read, closed and raised as a normalized ApiError so
+        the route can answer with a JSON envelope before any streaming starts.
+        """
+        request = self._client.build_request(
+            "POST",
+            "/v1/chat/completions",
+            json=body,
+            headers={**self._headers(), "Accept": "text/event-stream"},
+            params=self._params(simulate),
+        )
+        try:
+            resp = await self._client.send(request, stream=True)
+        except httpx.TransportError:
+            self._count("chat", "error")
+            raise transport_error()
+        self._count("chat", str(resp.status_code))
+        if resp.is_success:
+            return resp
+        try:
+            content = await resp.aread()
+        except httpx.TransportError:
+            raise transport_error()
+        finally:
+            await resp.aclose()
+        raise normalize_upstream_error(resp.status_code, content)
