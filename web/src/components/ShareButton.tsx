@@ -10,18 +10,22 @@ export function ShareButton() {
   const empty = activeChat.turns.length === 0 && activeChat.draft.trim() === "" && activeChat.systemPrompt.trim() === "";
 
   const share = async () => {
-    let payload = payloadFromChat(activeChat);
-    let url = shareUrl(await encodeShare(payload));
-    if (url.length > MAX_SHARE_URL_LENGTH) {
-      if (!window.confirm(TOO_LONG)) return;
-      payload = startingStateOnly(payload);
-      url = shareUrl(await encodeShare(payload));
-    }
     try {
+      let payload = payloadFromChat(activeChat);
+      let url = shareUrl(await encodeShare(payload));
+      if (url.length > MAX_SHARE_URL_LENGTH) {
+        if (!window.confirm(TOO_LONG)) return;
+        payload = startingStateOnly(payload);
+        url = shareUrl(await encodeShare(payload));
+        if (url.length > MAX_SHARE_URL_LENGTH) {
+          toast("This chat is too long to share as a link.");
+          return;
+        }
+      }
       await navigator.clipboard.writeText(url);
       toast("Link copied");
     } catch {
-      toast("Could not copy the link");
+      toast("Couldn't create a share link.");
     }
   };
 

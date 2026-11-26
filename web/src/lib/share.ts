@@ -10,13 +10,35 @@ export type SharePayload = {
 };
 
 export const MAX_SHARE_URL_LENGTH = 8000;
+export const MAX_SHARE_INPUT_LENGTH = 2 * MAX_SHARE_URL_LENGTH;
+export const MAX_DECODED_BYTES = 1024 * 1024;
 
-async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+/** Runs bytes through a (de)compression stream; throws if the output would exceed `maxOut`. */
+async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream, maxOut = Infinity): Promise<Uint8Array> {
   const writer = stream.writable.getWriter();
   // Errors surface on the readable side; avoid an unhandled rejection from the writer too.
   writer.write(bytes as BufferSource).catch(() => {});
   writer.close().catch(() => {});
-  return new Uint8Array(await new Response(stream.readable).arrayBuffer());
+  const reader = stream.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > maxOut) {
+      await reader.cancel().catch(() => {});
+      throw new Error("output too large");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -65,7 +87,8 @@ function validate(x: unknown): SharePayload | null {
 
 export async function decodeShare(s: string): Promise<SharePayload | null> {
   try {
-    const bytes = await pipe(fromBase64Url(s), new DecompressionStream("deflate-raw"));
+    if (s.length > MAX_SHARE_INPUT_LENGTH) return null;
+    const bytes = await pipe(fromBase64Url(s), new DecompressionStream("deflate-raw"), MAX_DECODED_BYTES);
     return validate(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
   } catch {
     return null;

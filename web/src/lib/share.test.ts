@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { DEFAULT_PARAMS, newChat, type Chat, type Variant } from "../state/types";
-import { decodeShare, encodeShare, payloadFromChat, startingStateOnly, type SharePayload } from "./share";
+import { MAX_DECODED_BYTES, MAX_SHARE_INPUT_LENGTH, decodeShare, encodeShare, payloadFromChat, startingStateOnly, type SharePayload } from "./share";
 
 const P: SharePayload = {
   v: 1,
@@ -68,6 +68,30 @@ describe("share encoding", () => {
   test("draft is optional", async () => {
     const { draft: _d, ...rest } = P;
     expect(await decodeShare(await encodeShare(rest))).toEqual(rest);
+  });
+});
+
+describe("share decode limits", () => {
+  test("input over the length cap is null", async () => {
+    expect(await decodeShare("A".repeat(MAX_SHARE_INPUT_LENGTH + 1))).toBeNull();
+  });
+
+  test("a small link that inflates past the output cap is null", async () => {
+    const bomb = { ...P, system: "a".repeat(MAX_DECODED_BYTES * 2) };
+    const e = await encodeShare(bomb);
+    expect(e.length).toBeLessThan(MAX_SHARE_INPUT_LENGTH);
+    expect(await decodeShare(e)).toBeNull();
+  });
+
+  test("a payload over 32 KB round-trips", async () => {
+    const big = { ...P, system: "lorem ipsum ".repeat(4000) };
+    expect(big.system.length).toBeGreaterThan(32768);
+    expect(await decodeShare(await encodeShare(big))).toEqual(big);
+  });
+
+  test("encoding incompressible data over 32 KB yields valid base64url", async () => {
+    const noise = Array.from({ length: 60000 }, (_, i) => String.fromCharCode(33 + ((i * 7919 + (i >> 3) * 104729) % 90))).join("");
+    expect(await encodeShare({ ...P, system: noise })).toMatch(/^[A-Za-z0-9_-]+$/);
   });
 });
 
