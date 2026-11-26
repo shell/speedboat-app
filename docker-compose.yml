@@ -1,0 +1,16 @@
+services:
+  mock:
+    build:
+      context: ./mock
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"
+    environment:
+      MOCK_LATENCY_MIN_MS: ${MOCK_LATENCY_MIN_MS:-50}
+      MOCK_LATENCY_MAX_MS: ${MOCK_LATENCY_MAX_MS:-300}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3001/healthz').read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
