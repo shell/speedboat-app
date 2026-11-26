@@ -1,19 +1,35 @@
 import os
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from prometheus_client import REGISTRY, CollectorRegistry, start_http_server
 
+from .catalog import ModelCatalog
 from .errors import install_error_handlers
 from .obs.logging import configure_logging
 from .obs.metrics import Metrics
 from .obs.middleware import ObservabilityMiddleware
+from .routes import models as models_routes
 from .settings import Settings
+from .upstream import UpstreamClient
 
 
-def create_app(settings: Settings, *, registry: CollectorRegistry | None = None) -> FastAPI:
+def create_app(
+    settings: Settings,
+    *,
+    registry: CollectorRegistry | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> FastAPI:
     registry = registry if registry is not None else CollectorRegistry()
     metrics = Metrics(registry)
+    http_client = httpx.AsyncClient(
+        base_url=settings.parasail_base_url,
+        transport=transport,
+        timeout=httpx.Timeout(connect=5, read=30, write=10, pool=5),
+    )
+    upstream = UpstreamClient(http_client, settings.parasail_api_key, metrics)
+    catalog = ModelCatalog(upstream)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -23,6 +39,7 @@ def create_app(settings: Settings, *, registry: CollectorRegistry | None = None)
         try:
             yield
         finally:
+            await http_client.aclose()
             if server is not None:
                 server.shutdown()
                 server.server_close()
@@ -31,8 +48,12 @@ def create_app(settings: Settings, *, registry: CollectorRegistry | None = None)
     app = FastAPI(lifespan=lifespan)
     app.state.settings = settings
     app.state.metrics = metrics
+    app.state.upstream = upstream
+    app.state.catalog = catalog
     install_error_handlers(app)
     app.add_middleware(ObservabilityMiddleware, metrics=metrics)
+
+    app.include_router(models_routes.router)
 
     @app.get("/healthz")
     async def healthz():
