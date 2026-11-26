@@ -1,0 +1,44 @@
+import time
+
+from ..request_id import REQUEST_ID_HEADER, request_id_var, resolve_request_id
+from .logging import log_event
+from .metrics import Metrics, route_label
+
+
+class ObservabilityMiddleware:
+    """Pure ASGI so streaming responses and disconnects pass through untouched."""
+
+    def __init__(self, app, metrics: Metrics):
+        self.app = app
+        self.metrics = metrics
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        raw = dict(scope["headers"]).get(REQUEST_ID_HEADER.lower().encode())
+        rid = resolve_request_id(raw.decode("latin-1") if raw else None)
+        # Not reset afterwards: each request runs in its own task, and the
+        # outer 500 handler (ServerErrorMiddleware) still needs the id.
+        request_id_var.set(rid)
+        status = 500
+        started = time.perf_counter()
+
+        async def send_wrapper(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                message = {**message, "headers": [*message.get("headers", []),
+                                                  (REQUEST_ID_HEADER.lower().encode(), rid.encode())]}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            duration = time.perf_counter() - started
+            route = route_label(scope["path"])
+            self.metrics.http_requests.labels(route, scope["method"], str(status)).inc()
+            self.metrics.http_duration.labels(route).observe(duration)
+            log_event("http.request", method=scope["method"], path=scope["path"], route=route,
+                      status=status, duration_ms=round(duration * 1000, 2))
