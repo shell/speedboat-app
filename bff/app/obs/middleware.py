@@ -1,5 +1,9 @@
+import logging
 import time
 
+from fastapi.responses import JSONResponse
+
+from ..errors import ApiError, error_body
 from ..request_id import REQUEST_ID_HEADER, request_id_var, resolve_request_id
 from .logging import log_event
 from .metrics import Metrics, route_label
@@ -23,10 +27,11 @@ class ObservabilityMiddleware:
         # outer 500 handler (ServerErrorMiddleware) still needs the id.
         request_id_var.set(rid)
         status = 500
+        response_started = False
         started = time.perf_counter()
 
         async def send_wrapper(message):
-            nonlocal status
+            nonlocal status, response_started
             if message["type"] == "http.response.start":
                 status = message["status"]
                 message = {**message, "headers": [*message.get("headers", []),
@@ -35,6 +40,14 @@ class ObservabilityMiddleware:
 
         try:
             await self.app(scope, receive, send_wrapper)
+        except Exception:
+            # Handle here (not in ServerErrorMiddleware, which sits outside us)
+            # so the 500 carries X-Request-ID and is counted/logged once.
+            logging.getLogger("bff").exception("unhandled exception")
+            if response_started:
+                raise
+            err = ApiError("internal_error", 500, "Internal server error.", False)
+            await JSONResponse(error_body(err, rid), status_code=500)(scope, receive, send_wrapper)
         finally:
             duration = time.perf_counter() - started
             route = route_label(scope["path"])

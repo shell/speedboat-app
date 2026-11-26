@@ -1,5 +1,8 @@
+import dataclasses
 import json
 import re
+import socket
+import urllib.request
 
 import pytest
 from fastapi.testclient import TestClient
@@ -52,3 +55,39 @@ def test_authorization_never_logged(client, caplog):
 def test_error_envelope_carries_real_request_id(client):
     r = client.get("/nope")
     assert r.json()["error"]["request_id"] == r.headers["X-Request-ID"]
+
+
+def test_unhandled_exception_500_has_header_envelope_and_is_counted_once(registry, caplog):
+    app = create_app(Settings.from_env({"METRICS_PORT": "0"}), registry=registry)
+
+    @app.get("/boom")
+    async def boom():
+        raise RuntimeError("kaboom")
+
+    with TestClient(app, raise_server_exceptions=False) as c:
+        r = c.get("/boom", headers={"X-Request-ID": "abcdefgh1234"})
+    assert r.status_code == 500
+    assert r.headers["X-Request-ID"] == "abcdefgh1234"
+    assert r.json()["error"]["type"] == "internal_error"
+    assert r.json()["error"]["request_id"] == "abcdefgh1234"
+    assert registry.get_sample_value("bff_http_requests_total", {"route": "other", "method": "GET", "status": "500"}) == 1
+    assert len([x for x in caplog.records if x.getMessage() == "http.request"]) == 1
+
+
+def _free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_metrics_server_serves_and_releases_port(registry):
+    port = _free_port()
+    settings = dataclasses.replace(Settings.from_env({"METRICS_PORT": "0"}), metrics_port=port)
+    with TestClient(create_app(settings, registry=registry)) as c:
+        c.get("/healthz")
+        body = urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics").read().decode()
+        assert "bff_http_requests_total" in body
+    # SO_REUSEADDR ignores TIME_WAIT from the scrape; it still fails if a listener remains.
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("127.0.0.1", port))
