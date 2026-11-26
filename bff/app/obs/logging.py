@@ -38,5 +38,7 @@ def configure_logging(level: str) -> None:
         lg.propagate = True
 
 
-def log_event(event: str, level: int = logging.INFO, **fields) -> None:
-    logging.getLogger("bff").log(level, event, extra={"fields": fields, "request_id": request_id_var.get()})
+def log_event(event: str, level: int = logging.INFO, *, request_id: str | None = None, **fields) -> None:
+    """`request_id` overrides the context value (for code running outside the request context)."""
+    rid = request_id if request_id is not None else request_id_var.get()
+    logging.getLogger("bff").log(level, event, extra={"fields": fields, "request_id": rid})

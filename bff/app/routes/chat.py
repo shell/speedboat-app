@@ -1,3 +1,4 @@
+import logging
 import time
 from typing import Literal
 
@@ -6,6 +7,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..chat_stream import StreamStats, relay_stream
+from ..faults import parse_faults
+from ..obs.logging import log_event
+from ..obs.stream_telemetry import finish_stream
 from ..request_id import request_id_var
 
 router = APIRouter()
@@ -40,18 +44,32 @@ def upstream_body(req: ChatRequest) -> dict:
 async def chat_completions(body: ChatRequest, request: Request):
     state = request.app.state
     started_at = time.monotonic()
+    faults = parse_faults(request.headers, state.settings.faults_enabled)
+    request_id = request_id_var.get()
     await state.catalog.ensure_loaded()
+    # Built before opening upstream so a failure here cannot leak the response.
+    stats = StreamStats(model_label=state.catalog.label_for(body.model), started_at=started_at)
+    pricing = state.catalog.pricing_for(body.model)
     # Opened before the StreamingResponse so pre-stream upstream errors become
     # a JSON envelope with the mapped status rather than a 200 SSE stream.
-    upstream = await state.upstream.open_chat_stream(upstream_body(body))
-    stats = StreamStats(model_label=state.catalog.label_for(body.model), started_at=started_at)
+    upstream = await state.upstream.open_chat_stream(upstream_body(body), simulate=faults.simulate)
+    state.metrics.llm_active_streams.inc()
+
+    def on_finish(s: StreamStats) -> None:
+        # May run outside the request context (async-generator finalizer) and
+        # must never raise: telemetry cannot break stream teardown.
+        try:
+            finish_stream(s, metrics=state.metrics, pricing=pricing, now=time.monotonic(), request_id=request_id)
+        except Exception as e:
+            log_event("chat.telemetry_failed", logging.ERROR, request_id=request_id, error_type=type(e).__name__)
+
     return StreamingResponse(
         relay_stream(
             upstream,
             stats,
-            request_id=request_id_var.get(),
-            drop_after=None,
-            on_finish=lambda s: None,
+            request_id=request_id,
+            drop_after=faults.drop_after,
+            on_finish=on_finish,
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
