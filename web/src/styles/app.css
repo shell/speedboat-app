@@ -603,7 +603,10 @@ textarea::placeholder {
   overflow-y: auto;
   /* Keep the reading column aligned with the composer when a classic scrollbar appears. */
   scrollbar-gutter: stable both-edges;
-  outline: none;
+}
+
+.transcript:focus-visible {
+  outline-offset: -2px;
 }
 
 .transcript-inner {
