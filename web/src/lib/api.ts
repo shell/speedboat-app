@@ -1,0 +1,194 @@
+import { createSseParser } from "./sse";
+
+export type ApiErrorShape = {
+  type: string;
+  code: number;
+  message: string;
+  requestId: string;
+  retryable: boolean;
+};
+
+export class ApiError extends Error {
+  type: string;
+  code: number;
+  requestId: string;
+  retryable: boolean;
+
+  constructor(type: string, code: number, message: string, requestId: string, retryable: boolean) {
+    super(message);
+    this.name = "ApiError";
+    this.type = type;
+    this.code = code;
+    this.requestId = requestId;
+    this.retryable = retryable;
+  }
+}
+
+export function toShape(e: ApiError): ApiErrorShape {
+  return { type: e.type, code: e.code, message: e.message, requestId: e.requestId, retryable: e.retryable };
+}
+
+export type Pricing = { input_per_mtok_usd: number; output_per_mtok_usd: number };
+export type Model = { id: string; context_length?: number; capabilities?: string[]; pricing?: Pricing };
+export type AppConfig = { faultsEnabled: boolean; dashboardUrl: string | null };
+export type Faults = { simulate: number | null; dropAfter: number | null };
+export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+export type ChatRequestBody = {
+  model: string;
+  messages: ChatMessage[];
+  temperature: number;
+  top_p: number;
+  max_tokens: number;
+  stop?: string[];
+  seed?: number;
+};
+export type Usage = { prompt_tokens: number; completion_tokens: number };
+
+type FetchOpts = { signal?: AbortSignal; fetchImpl?: typeof fetch };
+
+export function newRequestId(): string {
+  return crypto.randomUUID();
+}
+
+function isAbort(e: unknown): boolean {
+  return e instanceof Error && e.name === "AbortError";
+}
+
+function errorFromEnvelope(payload: unknown, headerId: string | null, fallbackId: string): ApiError | null {
+  const err = (payload as { error?: Record<string, unknown> } | null)?.error;
+  if (!err || typeof err !== "object") return null;
+  return new ApiError(
+    String(err.type ?? "unknown_error"),
+    typeof err.code === "number" ? err.code : 0,
+    String(err.message ?? "Unknown error"),
+    typeof err.request_id === "string" && err.request_id ? err.request_id : (headerId ?? fallbackId),
+    err.retryable === true,
+  );
+}
+
+async function errorFromResponse(res: Response, fallbackId: string): Promise<ApiError> {
+  const headerId = res.headers.get("X-Request-ID");
+  let payload: unknown = null;
+  try {
+    payload = JSON.parse(await res.text());
+  } catch {
+    // non-JSON body (e.g. nginx HTML 502)
+  }
+  return (
+    errorFromEnvelope(payload, headerId, fallbackId) ??
+    new ApiError("app_unreachable", res.status, `Service unavailable (HTTP ${res.status})`, headerId ?? fallbackId, true)
+  );
+}
+
+function unreachable(requestId: string): ApiError {
+  return new ApiError("app_unreachable", 0, "Could not reach the server", requestId, true);
+}
+
+export async function fetchModels(opts: FetchOpts = {}): Promise<Model[]> {
+  const f = opts.fetchImpl ?? fetch;
+  const rid = newRequestId();
+  let res: Response;
+  try {
+    res = await f("/api/models", { signal: opts.signal });
+  } catch (e) {
+    if (e instanceof TypeError) throw unreachable(rid);
+    throw e;
+  }
+  if (!res.ok) throw await errorFromResponse(res, rid);
+  try {
+    return ((await res.json()) as { data: Model[] }).data;
+  } catch {
+    throw unreachable(res.headers.get("X-Request-ID") ?? rid);
+  }
+}
+
+export async function fetchConfig(opts: FetchOpts = {}): Promise<AppConfig> {
+  const fallback: AppConfig = { faultsEnabled: false, dashboardUrl: null };
+  try {
+    const res = await (opts.fetchImpl ?? fetch)("/api/config", { signal: opts.signal });
+    if (!res.ok) return fallback;
+    const j = (await res.json()) as { faults_enabled?: unknown; dashboard_url?: unknown };
+    return {
+      faultsEnabled: j.faults_enabled === true,
+      dashboardUrl: typeof j.dashboard_url === "string" ? j.dashboard_url : null,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export async function streamChat(
+  body: ChatRequestBody,
+  opts: {
+    requestId: string;
+    signal: AbortSignal;
+    faults?: Faults;
+    onDelta: (text: string) => void;
+    onFirstToken?: () => void;
+    fetchImpl?: typeof fetch;
+  },
+): Promise<{ outcome: "done" | "stopped"; usage: Usage | null }> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "X-Request-ID": opts.requestId,
+  };
+  if (opts.faults?.simulate != null) headers["X-Debug-Simulate"] = String(opts.faults.simulate);
+  if (opts.faults?.dropAfter != null) headers["X-Debug-Drop-After"] = String(opts.faults.dropAfter);
+
+  let usage: Usage | null = null;
+  try {
+    let res: Response;
+    try {
+      res = await (opts.fetchImpl ?? fetch)("/api/chat/completions", {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal: opts.signal,
+      });
+    } catch (e) {
+      if (isAbort(e) || opts.signal.aborted) throw e;
+      throw unreachable(opts.requestId);
+    }
+    if (!res.ok) throw await errorFromResponse(res, opts.requestId);
+    if (!res.body) throw new ApiError("stream_interrupted", 0, "Stream ended unexpectedly", opts.requestId, true);
+
+    const headerId = res.headers.get("X-Request-ID");
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    const parser = createSseParser();
+    let firstToken = false;
+
+    for (;;) {
+      const { done, value } = await reader.read();
+      const events = parser.feed(done ? decoder.decode() : decoder.decode(value, { stream: true }));
+      for (const ev of events) {
+        if (ev.data === "[DONE]") return { outcome: "done", usage };
+        let payload: {
+          choices?: { delta?: { content?: string } }[];
+          usage?: Usage;
+        } | null;
+        try {
+          payload = JSON.parse(ev.data);
+        } catch {
+          continue;
+        }
+        const err = errorFromEnvelope(payload, headerId, opts.requestId);
+        if (err) throw err;
+        const text = payload?.choices?.[0]?.delta?.content;
+        if (text) {
+          if (!firstToken) {
+            firstToken = true;
+            opts.onFirstToken?.();
+          }
+          opts.onDelta(text);
+        }
+        if (payload?.usage) usage = payload.usage;
+      }
+      if (done) break;
+    }
+    throw new ApiError("stream_interrupted", 0, "Stream ended before completion", headerId ?? opts.requestId, true);
+  } catch (e) {
+    if (isAbort(e) || opts.signal.aborted) return { outcome: "stopped", usage: null };
+    throw e;
+  }
+}

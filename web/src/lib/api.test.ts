@@ -1,0 +1,190 @@
+import { expect, test } from "vitest";
+import { ApiError, fetchConfig, fetchModels, newRequestId, streamChat, toShape } from "./api";
+import type { ChatRequestBody } from "./api";
+
+const enc = new TextEncoder();
+const body: ChatRequestBody = {
+  model: "m",
+  messages: [{ role: "user", content: "hi" }],
+  temperature: 1,
+  top_p: 1,
+  max_tokens: 10,
+};
+
+function sseResponse(chunks: string[], init: ResponseInit = { status: 200 }): Response {
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      for (const ch of chunks) c.enqueue(enc.encode(ch));
+      c.close();
+    },
+  });
+  return new Response(stream, init);
+}
+
+const delta = (t: string) => `data: ${JSON.stringify({ choices: [{ delta: { content: t } }] })}\n\n`;
+
+async function run(fetchImpl: typeof fetch, extra: Partial<Parameters<typeof streamChat>[1]> = {}) {
+  const deltas: string[] = [];
+  let first = 0;
+  const p = streamChat(body, {
+    requestId: "rid-1",
+    signal: new AbortController().signal,
+    onDelta: (t) => deltas.push(t),
+    onFirstToken: () => first++,
+    fetchImpl,
+    ...extra,
+  });
+  return { p, deltas, first: () => first };
+}
+
+test("streams deltas across chunk boundaries", async () => {
+  const f = (async () =>
+    sseResponse([
+      'data: {"choices":[{"delta":{"content":"Hel',
+      'lo"}}]}\n\ndata: {"choices":[{"delta":{"content":" world"}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2}}\n\ndata: [DONE]\n\n',
+    ])) as typeof fetch;
+  const { p, deltas, first } = await run(f);
+  expect(await p).toEqual({ outcome: "done", usage: { prompt_tokens: 5, completion_tokens: 2 } });
+  expect(deltas).toEqual(["Hello", " world"]);
+  expect(first()).toBe(1);
+});
+
+test("sends request id and fault headers", async () => {
+  let init: RequestInit | undefined;
+  let url = "";
+  const f = (async (u: string, i: RequestInit) => {
+    url = u;
+    init = i;
+    return sseResponse(["data: [DONE]\n\n"]);
+  }) as unknown as typeof fetch;
+  const { p } = await run(f, { faults: { simulate: 429, dropAfter: 3 } });
+  await p;
+  const h = new Headers(init!.headers);
+  expect(url).toBe("/api/chat/completions");
+  expect(init!.method).toBe("POST");
+  expect(h.get("X-Request-ID")).toBe("rid-1");
+  expect(h.get("X-Debug-Simulate")).toBe("429");
+  expect(h.get("X-Debug-Drop-After")).toBe("3");
+  expect(h.get("Content-Type")).toBe("application/json");
+  expect(JSON.parse(init!.body as string)).toEqual(body);
+});
+
+test("omits fault headers when unset", async () => {
+  let init: RequestInit | undefined;
+  const f = (async (_u: string, i: RequestInit) => {
+    init = i;
+    return sseResponse(["data: [DONE]\n\n"]);
+  }) as unknown as typeof fetch;
+  const { p } = await run(f, { faults: { simulate: null, dropAfter: null } });
+  await p;
+  const h = new Headers(init!.headers);
+  expect(h.has("X-Debug-Simulate")).toBe(false);
+  expect(h.has("X-Debug-Drop-After")).toBe(false);
+});
+
+test("json error envelope becomes ApiError", async () => {
+  const env = { error: { type: "rate_limited", code: 429, message: "slow down", request_id: "srv-9", retryable: true } };
+  const f = (async () =>
+    new Response(JSON.stringify(env), { status: 429, headers: { "X-Request-ID": "hdr" } })) as unknown as typeof fetch;
+  const { p } = await run(f);
+  const err = await p.catch((e) => e);
+  expect(err).toBeInstanceOf(ApiError);
+  expect(toShape(err)).toEqual({ type: "rate_limited", code: 429, message: "slow down", requestId: "srv-9", retryable: true });
+});
+
+test("non-json 502 is app_unreachable", async () => {
+  const f = (async () => new Response("<html>bad gateway</html>", { status: 502 })) as unknown as typeof fetch;
+  const { p } = await run(f);
+  const err = (await p.catch((e) => e)) as ApiError;
+  expect(err.type).toBe("app_unreachable");
+  expect(err.code).toBe(502);
+  expect(err.retryable).toBe(true);
+  expect(err.requestId).toBe("rid-1");
+});
+
+test("request id falls back to response header", async () => {
+  const f = (async () =>
+    new Response("nope", { status: 502, headers: { "X-Request-ID": "hdr" } })) as unknown as typeof fetch;
+  const { p } = await run(f);
+  expect(((await p.catch((e) => e)) as ApiError).requestId).toBe("hdr");
+});
+
+test("error event mid-stream keeps partial", async () => {
+  const err = { error: { type: "upstream_dropped", code: 502, message: "dropped", request_id: "r", retryable: true } };
+  const f = (async () => sseResponse([delta("Hi"), `data: ${JSON.stringify(err)}\n\n`])) as unknown as typeof fetch;
+  const { p, deltas } = await run(f);
+  const e = (await p.catch((x) => x)) as ApiError;
+  expect(deltas).toEqual(["Hi"]);
+  expect(e.type).toBe("upstream_dropped");
+});
+
+test("eof without DONE is stream_interrupted", async () => {
+  const f = (async () => sseResponse([delta("Hi")])) as unknown as typeof fetch;
+  const { p } = await run(f);
+  const e = (await p.catch((x) => x)) as ApiError;
+  expect(e.type).toBe("stream_interrupted");
+  expect(e.code).toBe(0);
+  expect(e.retryable).toBe(true);
+});
+
+test("abort resolves stopped", async () => {
+  const controller = new AbortController();
+  const f = (async (_u: string, i: RequestInit) => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(enc.encode(delta("Hi")));
+        i.signal!.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError")));
+      },
+    });
+    return new Response(stream, { status: 200 });
+  }) as unknown as typeof fetch;
+  const deltas: string[] = [];
+  const p = streamChat(body, {
+    requestId: "r",
+    signal: controller.signal,
+    onDelta: (t) => {
+      deltas.push(t);
+      controller.abort();
+    },
+    fetchImpl: f,
+  });
+  expect(await p).toEqual({ outcome: "stopped", usage: null });
+  expect(deltas).toEqual(["Hi"]);
+});
+
+test("network failure is app_unreachable", async () => {
+  const f = (async () => {
+    throw new TypeError("Failed to fetch");
+  }) as unknown as typeof fetch;
+  const { p } = await run(f);
+  const e = (await p.catch((x) => x)) as ApiError;
+  expect(e.type).toBe("app_unreachable");
+  expect(e.code).toBe(0);
+  expect(e.retryable).toBe(true);
+});
+
+test("fetchModels returns data and throws ApiError on failure", async () => {
+  const ok = (async () =>
+    new Response(JSON.stringify({ object: "list", data: [{ id: "a" }] }))) as unknown as typeof fetch;
+  expect(await fetchModels({ fetchImpl: ok })).toEqual([{ id: "a" }]);
+  const bad = (async () => new Response("<html/>", { status: 502 })) as unknown as typeof fetch;
+  await expect(fetchModels({ fetchImpl: bad })).rejects.toBeInstanceOf(ApiError);
+});
+
+test("fetchConfig maps snake_case", async () => {
+  const f = (async () =>
+    new Response(JSON.stringify({ faults_enabled: true, dashboard_url: "http://d" }))) as unknown as typeof fetch;
+  expect(await fetchConfig({ fetchImpl: f })).toEqual({ faultsEnabled: true, dashboardUrl: "http://d" });
+});
+
+test("fetchConfig falls back on failure", async () => {
+  const f = (async () => {
+    throw new TypeError("x");
+  }) as unknown as typeof fetch;
+  expect(await fetchConfig({ fetchImpl: f })).toEqual({ faultsEnabled: false, dashboardUrl: null });
+});
+
+test("newRequestId is a uuid", () => {
+  expect(newRequestId()).toMatch(/^[0-9a-f-]{36}$/);
+});
