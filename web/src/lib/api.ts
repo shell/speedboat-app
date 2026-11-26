@@ -159,42 +159,42 @@ export async function streamChat(
     let firstToken = false;
 
     try {
-    for (;;) {
-      let chunk: ReadableStreamReadResult<Uint8Array>;
-      try {
-        chunk = await reader.read();
-      } catch (e) {
-        if (isAbort(e) || opts.signal.aborted) throw e;
-        throw new ApiError("stream_interrupted", 0, "Connection lost during stream", headerId ?? opts.requestId, true);
-      }
-      const { done, value } = chunk;
-      const events = parser.feed(done ? decoder.decode() : decoder.decode(value, { stream: true }));
-      for (const ev of events) {
-        if (ev.data === "[DONE]") return { outcome: "done", usage };
-        let payload: {
-          choices?: { delta?: { content?: string } }[];
-          usage?: Usage;
-        } | null;
+      for (;;) {
+        let chunk: ReadableStreamReadResult<Uint8Array>;
         try {
-          payload = JSON.parse(ev.data);
-        } catch {
-          continue;
+          chunk = await reader.read();
+        } catch (e) {
+          if (isAbort(e) || opts.signal.aborted) throw e;
+          throw new ApiError("stream_interrupted", 0, "Connection lost during stream", headerId ?? opts.requestId, true);
         }
-        const err = errorFromEnvelope(payload, headerId, opts.requestId);
-        if (err) throw err;
-        const text = payload?.choices?.[0]?.delta?.content;
-        if (text) {
-          if (!firstToken) {
-            firstToken = true;
-            opts.onFirstToken?.();
+        const { done, value } = chunk;
+        const events = parser.feed(done ? decoder.decode() : decoder.decode(value, { stream: true }));
+        for (const ev of events) {
+          if (ev.data === "[DONE]") return { outcome: "done", usage };
+          let payload: {
+            choices?: { delta?: { content?: string } }[];
+            usage?: Usage;
+          } | null;
+          try {
+            payload = JSON.parse(ev.data);
+          } catch {
+            continue;
           }
-          opts.onDelta(text);
+          const err = errorFromEnvelope(payload, headerId, opts.requestId);
+          if (err) throw err;
+          const text = payload?.choices?.[0]?.delta?.content;
+          if (text) {
+            if (!firstToken) {
+              firstToken = true;
+              opts.onFirstToken?.();
+            }
+            opts.onDelta(text);
+          }
+          if (payload?.usage) usage = payload.usage;
         }
-        if (payload?.usage) usage = payload.usage;
+        if (done) break;
       }
-      if (done) break;
-    }
-    throw new ApiError("stream_interrupted", 0, "Stream ended before completion", headerId ?? opts.requestId, true);
+      throw new ApiError("stream_interrupted", 0, "Stream ended before completion", headerId ?? opts.requestId, true);
     } finally {
       reader.cancel().catch(() => {});
     }
