@@ -188,3 +188,24 @@ test("fetchConfig falls back on failure", async () => {
 test("newRequestId is a uuid", () => {
   expect(newRequestId()).toMatch(/^[0-9a-f-]{36}$/);
 });
+
+test("read failure mid-stream is stream_interrupted", async () => {
+  const f = (async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(enc.encode(delta("Hi")));
+      },
+      pull(c) {
+        c.error(new TypeError("network"));
+      },
+    });
+    return new Response(stream, { status: 200, headers: { "X-Request-ID": "hdr" } });
+  }) as unknown as typeof fetch;
+  const { p, deltas } = await run(f);
+  const e = (await p.catch((x) => x)) as ApiError;
+  expect(e).toBeInstanceOf(ApiError);
+  expect(e.type).toBe("stream_interrupted");
+  expect(e.retryable).toBe(true);
+  expect(e.requestId).toBe("hdr");
+  expect(deltas).toEqual(["Hi"]);
+});

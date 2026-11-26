@@ -158,8 +158,16 @@ export async function streamChat(
     const parser = createSseParser();
     let firstToken = false;
 
+    try {
     for (;;) {
-      const { done, value } = await reader.read();
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await reader.read();
+      } catch (e) {
+        if (isAbort(e) || opts.signal.aborted) throw e;
+        throw new ApiError("stream_interrupted", 0, "Connection lost during stream", headerId ?? opts.requestId, true);
+      }
+      const { done, value } = chunk;
       const events = parser.feed(done ? decoder.decode() : decoder.decode(value, { stream: true }));
       for (const ev of events) {
         if (ev.data === "[DONE]") return { outcome: "done", usage };
@@ -187,6 +195,9 @@ export async function streamChat(
       if (done) break;
     }
     throw new ApiError("stream_interrupted", 0, "Stream ended before completion", headerId ?? opts.requestId, true);
+    } finally {
+      reader.cancel().catch(() => {});
+    }
   } catch (e) {
     if (isAbort(e) || opts.signal.aborted) return { outcome: "stopped", usage: null };
     throw e;
