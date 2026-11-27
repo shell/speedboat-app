@@ -11,6 +11,8 @@ from the final `usage` chunk).
 
 ~2 h of build time from the first commit (17:06) to verification (~19:00 EST), plus the brainstorming/planning conversation before it — `TODO(candidate): confirm total time`
 
+Auth and multi-tenancy extension (spec, 11 reviewed tasks, verification): `TODO(author): fill in`
+
 ## Production-shape extension I built
 
 - **Observability.**
@@ -20,19 +22,27 @@ from the final `usage` chunk).
   - Prometheus: recording rules, four alert rules, and a six-panel dashboard link in the app footer.
   - Fault injection (dev only): `X-Debug-Simulate` and `X-Debug-Drop-After`, plus a UI panel, so the error states and alerts can be exercised on demand.
 
+- **User auth and multi-tenant, org-owned keys** (second extension, added after the first was done).
+  - Sign-in through a WorkOS-shaped flow. Offline, `dev-idp/` mirrors the WorkOS User Management API; `WORKOS_API_BASE_URL` points at the real one.
+  - Server-side sessions in Postgres behind an opaque HttpOnly cookie; refresh token sealed with AES-GCM; revalidation under a row lock.
+  - Each org owns its Parasail key: pasted by an admin, AES-GCM encrypted, one active key per org, replace and revoke. No key means chat is blocked with `org_key_missing`; there is no platform-key fallback.
+  - Tenant isolation in the BFF and in Postgres (RLS, `app_user` without `BYPASSRLS`).
+  - Web: sign-in gate, identity header, API key panel, per-user history namespace.
+  - Details in `architecture-notes.md` (Auth, Data model).
+
 ## Production concerns I'd tackle next
 
 - **Resilience (retry/backoff) first:** the failure users hit most on a rate-limited key, and contained to the BFF. Today it is a manual Retry.
-- **Real user auth second:** the biggest risk (anyone reaching the BFF spends the key), but it gates public deployment and needs product decisions first. OTel traces after both. Details in `architecture-notes.md`.
+- **Auth hardening second:** the sign-in surface exists now, but the real WorkOS path has not been run, and there are no quotas, so any member can spend the org's whole key. OTel traces after both. Details in `architecture-notes.md`.
 
 ## Stack
 
 - **Frontend:** React 19 + TypeScript. Vite is used only as the compiler/dev server. No state, query or CSS libraries: `useReducer` + Context and plain CSS custom properties. The one extra runtime dep is `react-markdown`. Share links use native `CompressionStream`.
 - **Backend (if any beyond the mock):** Python 3.12 FastAPI BFF (httpx, `prometheus_client`) behind nginx. nginx serves the SPA, mints request IDs and proxies `/api` with SSE-safe settings. It is also where load balancing and `limit_req` would go at 10×. Inside the BFF: `routes/` (HTTP only) → `chat/` (stream relay and telemetry) → `parasail/` (client, model catalog, error and SSE mapping), with `obs/` (logs, request IDs, metrics) as a leaf. The core modules don't import FastAPI.
-- **DB:** None. Browser `localStorage`, versioned and capped at 50 chats.
+- **DB:** Postgres 17 (`app_user` role, RLS) for orgs, users, memberships, sessions and encrypted org keys; plain SQL via `asyncpg`, numbered migrations, no ORM. Chat history stays in browser `localStorage`, namespaced per user, versioned and capped at 50 chats.
 - **Local run command:** `docker compose up --build`
 - **Hosting / preview URL, if any:** None; local only.
-- **Auth provider / approach:** The API key is held server-side in the BFF and never reaches the browser. There is no user auth yet (see above).
+- **Auth provider / approach:** WorkOS (AuthKit + Organizations) by design; offline, a `dev-idp` service mirrors its API. Opaque session cookie, server-side session rows. The Parasail key belongs to the org, is stored encrypted, and never reaches the browser. **I did not run the real WorkOS path: I had no account.** Only the offline mirror was exercised; its deltas from WorkOS are in `dev-idp/README.md`.
 - **Observability tool (or stub):** Prometheus (in compose) + JSON logs on stdout. No Grafana: the dashboard is a multi-panel Prometheus graph link. No traces.
 
 ## AI tools used
@@ -56,16 +66,25 @@ Claude Code, used heavily.
 ## What I cut, and why
 
 - **Automatic retry/backoff.** A naive loop is worse than a manual Retry, because retrying after the first byte double-spends. It is listed as the next thing to build.
-- **User auth and server-side, tenant-aware history.** Each is a full extension on its own. History is browser-only, and the BFF must not be deployed publicly as-is.
+- **Server-side, tenant-aware chat history.** History is browser-only (per user). The RLS pattern is in place for it; the tables are not.
+- **Validate-on-save.** `PUT /api/org/key` checks the key's format only; it does not call Parasail with it. A mistyped but well-formed key is accepted and fails at first use (as `org_key_rejected`).
+- **`auth_events_total` metric** (login ok/failed, refresh ok/failed, session expired). Logs carry the events (`auth.session_ended`, `auth.revalidate_unavailable`), but there is no counter or alert.
+- **IdP logout redirect.** "Sign out" deletes our session and cookie; it does not end the WorkOS session, so the next sign-in may skip the login screen.
+- **Auth hardening I know about and deferred:**
+  - Two admins replacing the key at once: the loser gets a 500 (unique-index violation), not a 409.
+  - No sweep of expired session rows; they are only deleted when touched.
+  - A request waiting on another's refresh holds a pool connection on the row lock; a per-process lock would avoid that.
+  - One KEK, with `kek_version` stored per row but no rotation tooling; KMS would replace `keys/crypto.py`.
+  - No per-user or per-org quota or rate limit.
 - **Grafana, Alertmanager, OTel traces.** Prometheus's own UI and `/alerts` page show the same signals with two fewer services.
 - **Two-model side-by-side.** Compare works on re-run variants of the same turn instead. That answers the user story "did my system-prompt change help?"
 - **Component/DOM tests.** Vitest (`web/tests/`, mirroring `web/src/`) covers the pure logic: SSE parser, API client, reducer, persistence, share codec, cost, params. I chose not to add jsdom/testing-library under the minimal-tech rule. The UI was verified with scripted headless-browser runs instead.
-- **A preview deploy.** The time went to the local path. Also, an unauthenticated key-holding proxy is not something to put on the internet.
+- **A preview deploy.** The time went to the local path, and the real WorkOS path has not been run, so I would not put this on the internet yet.
 - **A persistence `migrate` function.** There is only schema v1, so a version mismatch currently resets local history.
 
 ## What breaks at 10× / 100×
 
-- **First thing that breaks:** The single shared upstream key. Every user shares its rate limit, and there is no per-user limit, so one heavy user turns into 429s for everyone. `UpstreamErrorRateHigh` would fire, but nothing prevents it.
+- **First thing that breaks:** One upstream key per org, shared by all its users. There is no per-user limit, so one heavy member turns into 429s for the whole org. `UpstreamErrorRateHigh` would fire, but nothing prevents it. Orgs are isolated from each other, which the old single key was not.
 - **Second:** The single BFF process.
   - Python runs one event loop on one core per process, and the per-chunk SSE work (parse, count, re-send) is CPU.
   - The upstream pool is capped at 100 connections per process (`DEFAULT_LIMITS`). On HTTP/1.1 each open stream holds one, so stream 101 waits 5s and then fails as 504 `upstream_unreachable`.
@@ -73,15 +92,29 @@ Claude Code, used heavily.
   - Scaling replicas behind nginx needs an `upstream` block and DNS re-resolution: nginx resolves `app` once at startup.
   - On the client, long transcripts re-render on every token delta. Over plain HTTP/1.1 a browser holds 6 connections per origin, and each SSE stream pins one.
 - **What I'd do about it:**
-  - Per-user identity and quotas, with nginx `limit_req` per user or IP.
+  - Per-user and per-org quotas (identity now exists), with nginx `limit_req` per user or IP.
   - TLS with HTTP/2 at nginx, which lifts the browser's 6-connection limit.
   - App replicas, each a single worker scraped individually, behind an nginx `upstream` block. A metric for pool waits, and a distinct error when the pool is full.
   - Token deltas batched per animation frame.
-  - At 100×: per-tenant keys, server-side history, and request-level spend caps.
+  - At 100×: server-side history, request-level spend caps, and a Postgres pool sized for session reads on every request.
 
 ## Anything you want a reviewer to know
 
 Start with `README.md` → "Try it" and "Error drill". The fault panel makes every error state one click away.
+
+### Verification: auth and multi-tenancy (2026-11-27, clean stack)
+
+`docker compose down -v && docker compose up --build -d`, no `.env`. Headless Chromium (Playwright) plus `curl`. The real WorkOS path was **not** run (no account); everything below is against `dev-idp`.
+
+1. **alice (Acme admin):** sign-in screen, dev-idp picker, header "Acme · alice@acme.test", chat streams on Acme's seeded key. The API key panel shows `Mock key · psk-mock-…kkey · added by alice@acme.test`. Cookie flags: HttpOnly, `Path=/api`, `SameSite=Lax`, not `Secure` (compose is plain HTTP; `COOKIE_SECURE` is for TLS). PASS.
+2. **bob (Acme member):** chat works; key panel is read-only (no inputs). `PUT` and `DELETE /api/org/key` with his cookie → 403 `forbidden` "Admin access required." A `PUT` without an `Origin` header → 403 "Cross-origin request rejected." `GET /api/models` with no cookie → 401 `unauthenticated`. PASS.
+3. **carol (Globex admin):** the model picker is empty with the `org_key_missing` notice and an "Add key" button; the panel says "No key yet" and shows nothing of Acme's. Adding `psk-globex-test1` loads models and chat streams. PASS.
+4. **Refresh** (`DEV_IDP_ACCESS_TTL=30`, dev-idp recreated): carol chatted at 22:51:41, 22:52:19 and 22:52:53 (each after the 30s token had expired); `sessions.revalidate_at` moved 22:52:06 → 22:52:46 → 22:53:21 with no sign-in prompt. After `POST /dev/revoke?email=carol@globex.test` and the next expiry, the next request ended the session (`auth.session_ended reason=invalid_grant`, row deleted) and the UI showed the sign-in screen. PASS.
+5. **Upstream faults** (`X-Debug-Simulate`, as alice): `401` → 502 `org_key_rejected`; `403` → 403 `model_not_available`. `OrgKeyRejected` showed `firing` with `severity=ticket` within about 12s. The spec said "pending"; the rule has `for: 0m`, so it fires at once, which is the intended behaviour. PASS.
+6. **Logs:** `docker compose logs app web migrate dev-idp` had zero matches for `psk-`, `Bearer`, either session cookie value, `sb_session=`, `rt_` (refresh tokens) and `eyJ` (JWTs). `chat.stream_end` carries `org_id`, `user_id` and `key_id`. PASS.
+7. **RLS** (`psql` as `app_user`): `SELECT count(*) FROM org_api_keys` with no `app.org_id` returns 0. With `app.org_id` set to Acme's id it returns the one row, whose `ciphertext` is 32 opaque bytes; as the owner, `ciphertext::text LIKE '%psk-%'` is false for both keys. `pg_roles`: `app_user` has `rolbypassrls=f`, `rolsuper=f`. PASS.
+
+Not verified: the real WorkOS (authorize, authenticate, JWKS and org claims against `api.workos.com`), `COOKIE_SECURE=true` behind TLS, and the real Parasail API with an org key.
 
 ### Verification (clean clone, 2026-11-26)
 
