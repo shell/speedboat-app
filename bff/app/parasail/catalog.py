@@ -8,6 +8,8 @@ from ..obs.logging import log_event
 from .client import ParasailClient
 from .constants import CATALOG_TTL_S, TOKENS_PER_MTOK
 
+UNKNOWN_MODEL_LABEL = "other"
+
 
 @dataclass(frozen=True)
 class Pricing:
@@ -70,7 +72,7 @@ class ModelCatalog:
             log_event("catalog.refresh_failed", logging.WARNING, error_type=type(e).__name__)
 
     def label_for(self, model: str) -> str:
-        return model if model in self._pricing else "other"
+        return model if model in self._pricing else UNKNOWN_MODEL_LABEL
 
     def pricing_for(self, model: str) -> Pricing | None:
         return self._pricing.get(model)

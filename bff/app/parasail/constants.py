@@ -17,6 +17,13 @@ DEFAULT_TIMEOUT = httpx.Timeout(connect=5, read=30, write=10, pool=5)
 # Mock-only error injection, forwarded from the dev fault headers.
 SIMULATE_QUERY_PARAM = "_simulate"
 
+# Labels for upstream_requests_total{endpoint, status}. Statuses are pre-created
+# at 0 so alerts see the first 401/429/5xx as a 0 -> 1 step.
+ENDPOINT_MODELS = "models"
+ENDPOINT_CHAT = "chat"
+TRANSPORT_ERROR_STATUS = "error"
+TRACKED_STATUSES = ("200", "401", "403", "404", "429", "500", "502", "503", "504", TRANSPORT_ERROR_STATUS)
+
 # OpenAI-compatible streaming: terminal payload, and the option that makes the
 # final chunk carry token usage.
 STREAM_DONE = "[DONE]"

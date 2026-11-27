@@ -1,4 +1,5 @@
 import asyncio
+from enum import StrEnum
 import json
 import time
 from collections.abc import AsyncIterator, Callable
@@ -20,6 +21,13 @@ def _dropped_error() -> ApiError:
     return ApiError("upstream_dropped", 502, "The upstream stream ended before completion.", True)
 
 
+class StreamOutcome(StrEnum):
+    COMPLETED = "completed"
+    CLIENT_ABORTED = "client_aborted"
+    UPSTREAM_DROPPED = "upstream_dropped"
+    UPSTREAM_ERROR = "upstream_error"
+
+
 @dataclass
 class StreamStats:
     model_label: str
@@ -27,7 +35,7 @@ class StreamStats:
     first_token_at: float | None = None
     chunks: int = 0
     usage: dict | None = None
-    outcome: str = "upstream_dropped"
+    outcome: StreamOutcome = StreamOutcome.UPSTREAM_DROPPED
     error_type: str | None = None
     injected: bool = False
 
@@ -78,14 +86,14 @@ async def relay_stream(
                 async for raw in upstream.aiter_bytes():
                     for payload in parser.feed(raw):
                         if payload == STREAM_DONE:
-                            stats.outcome = "completed"
+                            stats.outcome = StreamOutcome.COMPLETED
                             final = True
                             yield DONE_FRAME
                             return
                         upstream_err = _observe(payload, stats, clock)
                         if upstream_err is not None:
                             err = normalize_stream_error(upstream_err)
-                            stats.outcome = "upstream_error"
+                            stats.outcome = StreamOutcome.UPSTREAM_ERROR
                             stats.error_type = err.type
                             final = True
                             yield sse_error_event(err, request_id)
@@ -101,13 +109,13 @@ async def relay_stream(
             pass
         # Upstream ended without [DONE], failed mid-stream, or a drop was injected.
         err = _dropped_error()
-        stats.outcome = "upstream_dropped"
+        stats.outcome = StreamOutcome.UPSTREAM_DROPPED
         stats.error_type = err.type
         final = True
         yield sse_error_event(err, request_id)
     except (asyncio.CancelledError, GeneratorExit):
         if not final:
-            stats.outcome = "client_aborted"
+            stats.outcome = StreamOutcome.CLIENT_ABORTED
         raise
     finally:
         # Starlette cancels the streaming task on disconnect; shield so the

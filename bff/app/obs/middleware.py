@@ -8,7 +8,15 @@ from ..http_utils.asgi import get_header, with_header
 from ..http_utils.constants import REQUEST_ID_HEADER
 from .request_id import request_id_var, resolve_request_id
 from .logging import log_event
-from .metrics import Metrics, route_label
+from .metrics import Metrics
+
+UNMATCHED_ROUTE = "other"
+
+
+def route_label(scope) -> str:
+    """Matched route template (bounded cardinality); unmatched paths share one label."""
+    route = scope.get("route")
+    return getattr(route, "path", None) or UNMATCHED_ROUTE
 
 
 class ObservabilityMiddleware:
@@ -51,7 +59,7 @@ class ObservabilityMiddleware:
             await JSONResponse(error_body(err, rid), status_code=500)(scope, receive, send_wrapper)
         finally:
             duration = time.perf_counter() - started
-            route = route_label(scope["path"])
+            route = route_label(scope)
             self.metrics.http_requests.labels(route, scope["method"], str(status)).inc()
             self.metrics.http_duration.labels(route).observe(duration)
             log_event("http.request", method=scope["method"], path=scope["path"], route=route,

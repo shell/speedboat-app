@@ -2,7 +2,14 @@ from ..obs.logging import log_event
 from ..obs.metrics import Metrics
 from ..parasail import Pricing
 from ..parasail.stream import parse_usage
-from .stream import StreamStats
+from .stream import StreamOutcome, StreamStats
+
+
+def init_outcome_series(metrics: Metrics, model: str) -> None:
+    """Pre-create a model's outcome series at 0 so increase()/rate() see the
+    first drop as a 0 -> 1 step instead of a series appearing at 1."""
+    for outcome in StreamOutcome:
+        metrics.llm_stream_outcomes.labels(model, outcome)
 
 
 def finish_stream(

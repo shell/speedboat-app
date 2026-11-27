@@ -71,7 +71,7 @@ def test_unhandled_exception_500_has_header_envelope_and_is_counted_once(registr
     assert r.headers["X-Request-ID"] == "abcdefgh1234"
     assert r.json()["error"]["type"] == "internal_error"
     assert r.json()["error"]["request_id"] == "abcdefgh1234"
-    assert registry.get_sample_value("bff_http_requests_total", {"route": "other", "method": "GET", "status": "500"}) == 1
+    assert registry.get_sample_value("bff_http_requests_total", {"route": "/boom", "method": "GET", "status": "500"}) == 1
     assert len([x for x in caplog.records if x.getMessage() == "http.request"]) == 1
 
 
@@ -108,7 +108,7 @@ def test_failure_after_response_started_propagates_and_keeps_status(registry, ca
     with TestClient(app) as c:
         with pytest.raises(RuntimeError, match="mid-stream failure"):
             c.get("/midstream")
-    assert registry.get_sample_value("bff_http_requests_total", {"route": "other", "method": "GET", "status": "200"}) == 1
-    assert registry.get_sample_value("bff_http_requests_total", {"route": "other", "method": "GET", "status": "500"}) is None
+    assert registry.get_sample_value("bff_http_requests_total", {"route": "/midstream", "method": "GET", "status": "200"}) == 1
+    assert registry.get_sample_value("bff_http_requests_total", {"route": "/midstream", "method": "GET", "status": "500"}) is None
     recs = [r for r in caplog.records if r.getMessage() == "http.request"]
     assert len(recs) == 1 and recs[0].fields["status"] == 200

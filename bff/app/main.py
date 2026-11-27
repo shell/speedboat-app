@@ -12,7 +12,9 @@ from .obs.middleware import ObservabilityMiddleware
 from .routes import chat as chat_routes
 from .routes import meta as meta_routes
 from .routes import models as models_routes
+from .chat.telemetry import init_outcome_series
 from .parasail import ModelCatalog, ParasailClient
+from .parasail.catalog import UNKNOWN_MODEL_LABEL
 from .parasail.constants import DEFAULT_TIMEOUT
 from .settings import Settings
 
@@ -31,7 +33,8 @@ def create_app(
         timeout=DEFAULT_TIMEOUT,
     )
     parasail = ParasailClient(http_client, settings.parasail_api_key, metrics)
-    catalog = ModelCatalog(parasail, on_model=metrics.init_model_series)
+    catalog = ModelCatalog(parasail, on_model=lambda model: init_outcome_series(metrics, model))
+    init_outcome_series(metrics, UNKNOWN_MODEL_LABEL)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
