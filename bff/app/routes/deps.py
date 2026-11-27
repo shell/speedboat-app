@@ -2,10 +2,13 @@
 
 from typing import Annotated
 
+import asyncpg
 from fastapi import Depends, Request
 
 from ..auth.identity import Identity, OrgKey
 from ..auth.sessions import SESSION_COOKIE, SessionStore
+from ..auth.tokens import TokenVerifier
+from ..auth.workos import WorkOSClient
 from ..chat.service import ChatService
 from ..errors import ApiError, ErrorType
 from ..faults import Faults, parse_faults
@@ -42,6 +45,27 @@ async def get_request_id() -> str | None:
 FaultsDep = Annotated[Faults, Depends(get_faults)]
 RequestIdDep = Annotated[str | None, Depends(get_request_id)]
 
+
+async def get_sessions(request: Request) -> SessionStore:
+    return request.app.state.sessions
+
+
+async def get_workos(request: Request) -> WorkOSClient:
+    return request.app.state.workos
+
+
+async def get_verifier(request: Request) -> TokenVerifier:
+    return request.app.state.verifier
+
+
+async def get_pool(request: Request) -> asyncpg.Pool:
+    return request.app.state.pool
+
+
+SessionsDep = Annotated[SessionStore, Depends(get_sessions)]
+WorkOSDep = Annotated[WorkOSClient, Depends(get_workos)]
+VerifierDep = Annotated[TokenVerifier, Depends(get_verifier)]
+PoolDep = Annotated[asyncpg.Pool, Depends(get_pool)]
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
