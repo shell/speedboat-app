@@ -68,10 +68,6 @@ def create_app(
     app.include_router(chat_routes.router)
     app.include_router(meta_routes.router)
 
-    @app.get("/healthz")
-    async def healthz():
-        return {"status": "ok"}
-
     return app
 
 

@@ -12,3 +12,7 @@ async def get_config(request: Request):
         "faults_enabled": s.faults_enabled,
         "dashboard_url": build_dashboard_url(s.prometheus_public_url) if s.prometheus_public_url else None,
     }
+
+@router.get("/healthz")
+async def healthz():
+    return {"status": "ok"}
