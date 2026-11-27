@@ -1,5 +1,7 @@
 # Mock server
 
+> **Vendored copy.** This differs from upstream `speedboat-pub/backend` in one place: `_pick_response` in `routes/chat.py` also hashes the system prompt (see the repo `README.md`).
+
 A FastAPI app that mirrors the Parasail API closely enough for the
 take-home. Behaviors worth knowing if you want to extend it:
 
