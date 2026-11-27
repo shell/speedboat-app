@@ -29,3 +29,20 @@ def parse_chunk(payload: str) -> Chunk | None:
         if isinstance(delta, dict) and isinstance(delta.get("content"), str) and delta["content"]:
             content = delta["content"]
     return Chunk(content=content, usage=usage)
+
+
+@dataclass(frozen=True)
+class Usage:
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+
+
+def _count(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def parse_usage(usage: dict | None) -> Usage:
+    """Token counts from a chunk's `usage` object; missing or malformed counts are None."""
+    if not isinstance(usage, dict):
+        return Usage()
+    return Usage(_count(usage.get("prompt_tokens")), _count(usage.get("completion_tokens")))

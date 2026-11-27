@@ -6,11 +6,11 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..chat_stream import StreamStats, relay_stream
+from ..chat.stream import StreamStats, relay_stream
+from ..chat.telemetry import finish_stream
 from ..faults import parse_faults
 from ..http_utils.constants import SSE_HEADERS, SSE_MEDIA_TYPE
 from ..obs.logging import log_event
-from ..obs.stream_telemetry import finish_stream
 from ..obs.request_id import request_id_var
 
 router = APIRouter()

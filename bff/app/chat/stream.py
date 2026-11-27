@@ -7,11 +7,11 @@ from dataclasses import dataclass
 import anyio
 import httpx
 
-from .errors import ApiError, error_body
-from .http_utils.sse import SseParser, encode_data_event
-from .parasail.constants import STREAM_DONE
-from .parasail.errors import normalize_stream_error
-from .parasail.stream import parse_chunk
+from ..errors import ApiError, error_body
+from ..http_utils.sse import SseParser, encode_data_event
+from ..parasail.constants import STREAM_DONE
+from ..parasail.errors import normalize_stream_error
+from ..parasail.stream import parse_chunk
 
 DONE_FRAME = encode_data_event(STREAM_DONE)
 

@@ -1,7 +1,8 @@
+from ..obs.logging import log_event
+from ..obs.metrics import Metrics
 from ..parasail import Pricing
-from ..chat_stream import StreamStats
-from .logging import log_event
-from .metrics import Metrics
+from ..parasail.stream import parse_usage
+from .stream import StreamStats
 
 
 def finish_stream(
@@ -17,12 +18,11 @@ def finish_stream(
         model = stats.model_label
         ttft_ms = round((stats.first_token_at - stats.started_at) * 1000) if stats.first_token_at is not None else None
         duration_ms = round((now - stats.started_at) * 1000)
-        prompt = completion = cost = None
-        if stats.usage:
-            prompt = stats.usage.get("prompt_tokens")
-            completion = stats.usage.get("completion_tokens")
-            if pricing is not None and prompt is not None and completion is not None:
-                cost = pricing.cost_usd(prompt, completion)
+        usage = parse_usage(stats.usage)
+        prompt, completion = usage.prompt_tokens, usage.completion_tokens
+        cost = None
+        if pricing is not None and prompt is not None and completion is not None:
+            cost = pricing.cost_usd(prompt, completion)
         metrics.llm_stream_outcomes.labels(model, stats.outcome).inc()
         if ttft_ms is not None:
             metrics.llm_ttft.labels(model).observe(stats.first_token_at - stats.started_at)

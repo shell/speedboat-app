@@ -4,7 +4,7 @@ import anyio
 import httpx
 import pytest
 
-from app.chat_stream import StreamStats, relay_stream
+from app.chat.stream import StreamStats, relay_stream
 from app.http_utils.sse import SseParser
 
 USAGE = {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}

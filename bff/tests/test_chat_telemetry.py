@@ -6,10 +6,10 @@ import pytest
 from prometheus_client import CollectorRegistry
 
 from app.parasail import Pricing
-from app.chat_stream import StreamStats
+from app.chat.stream import StreamStats
 from app.obs.logging import JsonFormatter
 from app.obs.metrics import Metrics
-from app.obs.stream_telemetry import finish_stream
+from app.chat.telemetry import finish_stream
 from app.obs.request_id import request_id_var
 from conftest import MODEL_70B
 
