@@ -5,18 +5,18 @@ import httpx
 from fastapi import FastAPI
 from prometheus_client import REGISTRY, CollectorRegistry, start_http_server
 
+from .chat.service import ChatService
+from .chat.telemetry import init_outcome_series
 from .errors import ErrorBoundaryMiddleware, install_error_handlers
 from .obs.logging import configure_logging
 from .obs.metrics import Metrics
 from .obs.middleware import ObservabilityMiddleware
-from .routes import chat as chat_routes
-from .routes import meta as meta_routes
-from .routes import models as models_routes
-from .chat.service import ChatService
-from .chat.telemetry import init_outcome_series
 from .parasail import ModelCatalog, ParasailClient
 from .parasail.catalog import UNKNOWN_MODEL_LABEL
 from .parasail.constants import DEFAULT_TIMEOUT
+from .routes import chat as chat_routes
+from .routes import meta as meta_routes
+from .routes import models as models_routes
 from .settings import Settings
 
 

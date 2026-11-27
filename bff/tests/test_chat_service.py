@@ -40,7 +40,7 @@ def make_service(chat_response: httpx.Response, clock=None):
     parasail = ParasailClient(http_client, "psk-test", metrics)
     kwargs = {"clock": clock} if clock is not None else {}
     service = ChatService(parasail=parasail, catalog=ModelCatalog(parasail), metrics=metrics, **kwargs)
-    return service, registry, http_client
+    return service, registry, http_client, metrics
 
 
 def ok_response() -> httpx.Response:
@@ -49,7 +49,7 @@ def ok_response() -> httpx.Response:
 
 @pytest.mark.anyio
 async def test_gauge_is_one_while_open_and_zero_after_consumed():
-    service, reg, http = make_service(ok_response())
+    service, reg, http, _ = make_service(ok_response())
     async with http:
         stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
         assert reg.get_sample_value("llm_active_streams") == 1
@@ -60,7 +60,7 @@ async def test_gauge_is_one_while_open_and_zero_after_consumed():
 
 @pytest.mark.anyio
 async def test_gauge_stays_zero_when_upstream_open_fails():
-    service, reg, http = make_service(httpx.Response(500, json={"error": "boom"}))
+    service, reg, http, _ = make_service(httpx.Response(500, json={"error": "boom"}))
     async with http:
         with pytest.raises(ApiError):
             await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
@@ -73,7 +73,7 @@ async def test_gauge_returns_to_zero_and_failure_logged_when_finish_stream_raise
         raise RuntimeError("bug")
 
     monkeypatch.setattr(service_mod, "finish_stream", boom)
-    service, reg, http = make_service(ok_response())
+    service, reg, http, _ = make_service(ok_response())
     async with http:
         with caplog.at_level("ERROR", logger="bff"):
             stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
@@ -86,7 +86,7 @@ async def test_gauge_returns_to_zero_and_failure_logged_when_finish_stream_raise
 @pytest.mark.anyio
 async def test_stream_end_timings_come_from_the_injected_clock(caplog):
     clock = FakeClock(100.0)
-    service, _, http = make_service(ok_response(), clock=clock)
+    service, _, http, _ = make_service(ok_response(), clock=clock)
     async with http:
         with caplog.at_level("INFO", logger="bff"):
             stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
@@ -108,10 +108,25 @@ async def test_gauge_returns_to_zero_when_a_metric_op_raises(monkeypatch):
         def labels(self, *a, **k):
             raise RuntimeError("metric bug")
 
-    service, reg, http = make_service(ok_response())
-    monkeypatch.setattr(service._metrics, "llm_stream_outcomes", Boom())
+    service, reg, http, metrics = make_service(ok_response())
+    monkeypatch.setattr(metrics, "llm_stream_outcomes", Boom())
     async with http:
         stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
         frames = [f async for f in stream]
     assert frames[-1].strip() == b"data: [DONE]"
     assert reg.get_sample_value("llm_active_streams") == 0
+
+
+@pytest.mark.anyio
+async def test_client_abort_returns_gauge_to_zero_and_logs_client_aborted(caplog):
+    service, reg, http, _ = make_service(ok_response())
+    async with http:
+        with caplog.at_level("INFO", logger="bff"):
+            stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
+            assert reg.get_sample_value("llm_active_streams") == 1
+            it = stream.__aiter__()
+            await it.__anext__()  # consume the first frame, then the client goes away
+            await it.aclose()
+    assert reg.get_sample_value("llm_active_streams") == 0
+    record = next(r for r in caplog.records if r.getMessage() == "chat.stream_end")
+    assert record.fields["outcome"] == "client_aborted"
