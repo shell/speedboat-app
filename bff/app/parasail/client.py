@@ -6,6 +6,7 @@ from ..http_utils.constants import ACCEPT_HEADER, REQUEST_ID_HEADER, SSE_MEDIA_T
 from ..http_utils.misc import bearer_auth
 from .constants import (
     CHAT_COMPLETIONS_PATH,
+    DEFAULT_TIMEOUT,
     ENDPOINT_CHAT,
     ENDPOINT_MODELS,
     MODELS_PATH,
@@ -24,6 +25,24 @@ ResultHook = Callable[[str, str], None]
 
 class ParasailClient:
     """Calls the Parasail API with the server-held key; every failure surfaces as an ApiError."""
+
+    @classmethod
+    def create(
+        cls,
+        base_url: str,
+        api_key: str,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        request_id: Callable[[], str | None] = lambda: None,
+        on_result: ResultHook = lambda endpoint, status: None,
+    ) -> "ParasailClient":
+        """Build a client with its own httpx.AsyncClient (Parasail timeouts); close it with aclose()."""
+        http = httpx.AsyncClient(base_url=base_url, transport=transport, timeout=DEFAULT_TIMEOUT)
+        return cls(http, api_key, request_id=request_id, on_result=on_result)
+
+    async def aclose(self) -> None:
+        """Close the underlying HTTP client."""
+        await self._client.aclose()
 
     def __init__(
         self,

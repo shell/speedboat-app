@@ -13,7 +13,6 @@ from .obs.metrics import OTHER_LABEL, Metrics, upstream_result_counter
 from .obs.middleware import ObservabilityMiddleware
 from .obs.request_id import request_id_var
 from .parasail import ENDPOINTS, TRACKED_STATUSES, ModelCatalog, ParasailClient
-from .parasail.constants import DEFAULT_TIMEOUT
 from .routes import chat as chat_routes
 from .routes import meta as meta_routes
 from .routes import models as models_routes
@@ -28,14 +27,10 @@ def create_app(
 ) -> FastAPI:
     registry = registry if registry is not None else CollectorRegistry()
     metrics = Metrics(registry)
-    http_client = httpx.AsyncClient(
-        base_url=settings.parasail_base_url,
-        transport=transport,
-        timeout=DEFAULT_TIMEOUT,
-    )
-    parasail = ParasailClient(
-        http_client,
+    parasail = ParasailClient.create(
+        settings.parasail_base_url,
         settings.parasail_api_key,
+        transport=transport,
         request_id=request_id_var.get,
         on_result=upstream_result_counter(metrics, ENDPOINTS, TRACKED_STATUSES),
     )
@@ -51,7 +46,7 @@ def create_app(
         try:
             yield
         finally:
-            await http_client.aclose()
+            await parasail.aclose()
             if server is not None:
                 server.shutdown()
                 server.server_close()

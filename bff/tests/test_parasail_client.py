@@ -3,6 +3,7 @@ import pytest
 
 from app.errors import ApiError
 from app.parasail import ParasailClient
+from app.parasail.constants import DEFAULT_TIMEOUT
 
 
 def make(handler, *, request_id=None, results=None):
@@ -118,3 +119,34 @@ async def test_raising_result_hook_closes_streamed_response_and_propagates():
     with pytest.raises(RuntimeError, match="hook failed"):
         await client.open_chat_stream({"model": "m", "messages": []})
     assert closed == [True]
+
+
+@pytest.mark.anyio
+async def test_create_builds_client_against_base_url():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"data": []})
+
+    client = ParasailClient.create(
+        "http://upstream.test", "psk-test-secret", transport=httpx.MockTransport(handler)
+    )
+    await client.get_models()
+    assert str(seen[0].url).startswith("http://upstream.test")
+    assert seen[0].url.path == "/v1/models"
+    await client.aclose()
+
+
+@pytest.mark.anyio
+async def test_create_uses_parasail_timeout():
+    client = ParasailClient.create("http://upstream.test", "psk-test-secret")
+    assert client._client.timeout == DEFAULT_TIMEOUT
+    await client.aclose()
+
+
+@pytest.mark.anyio
+async def test_aclose_closes_owned_client():
+    client = ParasailClient.create("http://upstream.test", "psk-test-secret")
+    await client.aclose()
+    assert client._client.is_closed
