@@ -57,7 +57,36 @@ def install_error_handlers(app: FastAPI) -> None:
     async def _validation_error(request: Request, exc: RequestValidationError):
         return respond(ApiError("invalid_request", 400, validation_message(exc.errors()), False))
 
-    @app.exception_handler(Exception)
-    async def _unhandled(request: Request, exc: Exception):
-        log_event("http.unhandled_exception", logging.ERROR, exc_info=True)
-        return respond(ApiError("internal_error", 500, "Internal server error.", False))
+
+class ErrorBoundaryMiddleware:
+    """Last-resort handler: an unhandled exception becomes a 500 `internal_error` envelope.
+
+    Registered just inside ObservabilityMiddleware, so the request id is already
+    set and the 500 still gets X-Request-ID, an access log line and a metric.
+    Once a response has started (e.g. a stream failing midway) nothing can be
+    sent instead, so the exception is logged and re-raised.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = False
+
+        async def send_wrapper(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        except Exception:
+            log_event("http.unhandled_exception", logging.ERROR, exc_info=True)
+            if started:
+                raise
+            err = ApiError("internal_error", 500, "Internal server error.", False)
+            await JSONResponse(error_body(err, request_id_var.get()), status_code=500)(scope, receive, send)

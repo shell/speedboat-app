@@ -5,7 +5,7 @@ import httpx
 from fastapi import FastAPI
 from prometheus_client import REGISTRY, CollectorRegistry, start_http_server
 
-from .errors import install_error_handlers
+from .errors import ErrorBoundaryMiddleware, install_error_handlers
 from .obs.logging import configure_logging
 from .obs.metrics import Metrics
 from .obs.middleware import ObservabilityMiddleware
@@ -56,6 +56,9 @@ def create_app(
     app.state.parasail = parasail
     app.state.catalog = catalog
     install_error_handlers(app)
+    # Last added runs first: Observability (request id, access log, metrics)
+    # wraps ErrorBoundary, which turns unhandled exceptions into a 500 envelope.
+    app.add_middleware(ErrorBoundaryMiddleware)
     app.add_middleware(ObservabilityMiddleware, metrics=metrics)
 
     app.include_router(models_routes.router)
