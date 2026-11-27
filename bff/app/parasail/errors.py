@@ -7,7 +7,7 @@ real-API 401, and `{"error": {...}}` frames inside an SSE stream.
 
 import json
 
-from ..errors import ApiError
+from ..errors import ApiError, ErrorType
 from ..http_utils.misc import is_error_status
 
 
@@ -44,17 +44,17 @@ def _error_type(parsed) -> str | None:
 def normalize_upstream_error(status: int, body: bytes) -> ApiError:
     parsed = _parse(body)
     if status in (401, 403):
-        return ApiError("upstream_unauthorized", 502, "Upstream rejected the server's API key.", False)
+        return ApiError(ErrorType.UPSTREAM_UNAUTHORIZED, 502, "Upstream rejected the server's API key.", False)
     if status == 404:
         if _error_type(parsed) == "model_not_found":
-            return ApiError("model_not_found", 404, _message(parsed, body), False)
-        return ApiError("not_found", 404, "Resource not found.", False)
+            return ApiError(ErrorType.MODEL_NOT_FOUND, 404, _message(parsed, body), False)
+        return ApiError(ErrorType.NOT_FOUND, 404, "Resource not found.", False)
     if status == 429:
-        return ApiError("rate_limited", 429, "Rate limited by upstream.", True)
+        return ApiError(ErrorType.RATE_LIMITED, 429, "Rate limited by upstream.", True)
     if status >= 500:
         code = status if status in (502, 503, 504) else 502
-        return ApiError("upstream_unavailable", code, f"Upstream returned {status}.", True)
-    return ApiError("invalid_request", 400, _message(parsed, body), False)
+        return ApiError(ErrorType.UPSTREAM_UNAVAILABLE, code, f"Upstream returned {status}.", True)
+    return ApiError(ErrorType.INVALID_REQUEST, 400, _message(parsed, body), False)
 
 
 def normalize_stream_error(error: dict) -> ApiError:
@@ -67,8 +67,8 @@ def normalize_stream_error(error: dict) -> ApiError:
 
 
 def transport_error() -> ApiError:
-    return ApiError("upstream_unreachable", 504, "Could not reach upstream.", True)
+    return ApiError(ErrorType.UPSTREAM_UNREACHABLE, 504, "Could not reach upstream.", True)
 
 
 def unexpected_models_body() -> ApiError:
-    return ApiError("upstream_unavailable", 502, "Upstream returned an unexpected models response.", True)
+    return ApiError(ErrorType.UPSTREAM_UNAVAILABLE, 502, "Upstream returned an unexpected models response.", True)

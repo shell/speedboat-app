@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.error_handlers import error_response, validation_message
-from app.errors import ApiError, error_body
+from app.errors import ApiError, ErrorType, error_body
 from app.main import create_app
 from app.obs.request_id import request_id_var
 from app.settings import Settings
@@ -60,3 +60,22 @@ def test_module_does_not_import_web_framework(module):
     result = subprocess.run([sys.executable, "-c", code], cwd=BFF_DIR, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == ""
+
+
+def test_error_type_vocabulary_is_the_public_contract():
+    assert {t.value for t in ErrorType} == {
+        "invalid_request",
+        "not_found",
+        "model_not_found",
+        "rate_limited",
+        "upstream_unauthorized",
+        "upstream_unavailable",
+        "upstream_unreachable",
+        "upstream_dropped",
+        "internal_error",
+    }
+
+
+def test_error_type_serializes_as_plain_string():
+    out = json.dumps(error_body(ApiError(ErrorType.RATE_LIMITED, 429, "m", True), "rid"))
+    assert '"type": "rate_limited"' in out

@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .errors import ApiError, error_body
+from .errors import ApiError, ErrorType, error_body
 from .obs.logging import log_event
 from .obs.request_id import request_id_var
 
@@ -32,12 +32,12 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(request: Request, exc: StarletteHTTPException):
-        kind = "not_found" if exc.status_code == 404 else "invalid_request"
+        kind = ErrorType.NOT_FOUND if exc.status_code == 404 else ErrorType.INVALID_REQUEST
         return error_response(ApiError(kind, exc.status_code, str(exc.detail), False))
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError):
-        return error_response(ApiError("invalid_request", 400, validation_message(exc.errors()), False))
+        return error_response(ApiError(ErrorType.INVALID_REQUEST, 400, validation_message(exc.errors()), False))
 
 
 class ErrorBoundaryMiddleware:
@@ -70,5 +70,5 @@ class ErrorBoundaryMiddleware:
             log_event("http.unhandled_exception", logging.ERROR, exc_info=True)
             if started:
                 raise
-            err = ApiError("internal_error", 500, "Internal server error.", False)
+            err = ApiError(ErrorType.INTERNAL_ERROR, 500, "Internal server error.", False)
             await error_response(err)(scope, receive, send)

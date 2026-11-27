@@ -1,8 +1,25 @@
 """The error type every layer raises, and its wire shape."""
 
+from enum import StrEnum
+
+
+class ErrorType(StrEnum):
+    """Public `error.type` values. Clients branch on these (web/src/lib/errorCopy.ts),
+    so adding, renaming or removing one is an API change."""
+
+    INVALID_REQUEST = "invalid_request"
+    NOT_FOUND = "not_found"
+    MODEL_NOT_FOUND = "model_not_found"
+    RATE_LIMITED = "rate_limited"
+    UPSTREAM_UNAUTHORIZED = "upstream_unauthorized"
+    UPSTREAM_UNAVAILABLE = "upstream_unavailable"
+    UPSTREAM_UNREACHABLE = "upstream_unreachable"
+    UPSTREAM_DROPPED = "upstream_dropped"
+    INTERNAL_ERROR = "internal_error"
+
 
 class ApiError(Exception):
-    def __init__(self, type: str, status: int, message: str, retryable: bool):
+    def __init__(self, type: ErrorType, status: int, message: str, retryable: bool):
         super().__init__(message)
         self.type = type
         self.status = status

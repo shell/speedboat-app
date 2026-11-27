@@ -8,7 +8,7 @@ from enum import StrEnum
 
 import anyio
 
-from ..errors import ApiError, error_body
+from ..errors import ApiError, ErrorType, error_body
 from ..http_utils.sse import encode_data_event
 from ..parasail import ChatStream, Chunk, Done, StreamError, Usage
 
@@ -17,7 +17,7 @@ DONE_FRAME = encode_data_event("[DONE]")
 
 
 def _dropped_error() -> ApiError:
-    return ApiError("upstream_dropped", 502, "The upstream stream ended before completion.", True)
+    return ApiError(ErrorType.UPSTREAM_DROPPED, 502, "The upstream stream ended before completion.", True)
 
 
 class StreamOutcome(StrEnum):
