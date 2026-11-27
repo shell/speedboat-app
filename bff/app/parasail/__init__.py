@@ -7,6 +7,7 @@ from .stream import ChatStream, Chunk, Done, StreamError, StreamEvent, Usage
 
 __all__ = [
     "ENDPOINTS",
+    "TRACKED_STATUSES",
     "ChatStream",
     "Chunk",
     "Done",
@@ -15,6 +16,5 @@ __all__ = [
     "Pricing",
     "StreamError",
     "StreamEvent",
-    "TRACKED_STATUSES",
     "Usage",
 ]

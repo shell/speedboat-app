@@ -6,8 +6,8 @@ import app.chat.service as service_mod
 from app.chat.service import ChatService
 from app.errors import ApiError
 from app.faults import Faults
-from app.obs.metrics import Metrics, upstream_result_counter
-from app.parasail import ENDPOINTS, TRACKED_STATUSES, ModelCatalog, ParasailClient
+from app.obs.metrics import Metrics
+from app.parasail import ModelCatalog, ParasailClient
 from conftest import MODEL_70B
 
 MODEL = MODEL_70B["id"]
@@ -37,9 +37,7 @@ def make_service(chat_response: httpx.Response, clock=None):
     registry = CollectorRegistry()
     metrics = Metrics(registry)
     http_client = httpx.AsyncClient(base_url="http://upstream.test", transport=httpx.MockTransport(handler))
-    parasail = ParasailClient(
-        http_client, "psk-test", on_result=upstream_result_counter(metrics, ENDPOINTS, TRACKED_STATUSES)
-    )
+    parasail = ParasailClient(http_client, "psk-test")
     kwargs = {"clock": clock} if clock is not None else {}
     service = ChatService(parasail=parasail, catalog=ModelCatalog(parasail), metrics=metrics, **kwargs)
     return service, registry, http_client, metrics

@@ -16,7 +16,10 @@ from .constants import (
 from .errors import normalize_upstream_error, transport_error, unexpected_models_body
 from .stream import ChatStream
 
-ResultHook = Callable[[str, str], None]  # (endpoint label, status label)
+# Result hook: called exactly once per send with (endpoint label, status label). The status is the
+# HTTP status code as a string (any status, not only TRACKED_STATUSES) or TRANSPORT_ERROR_STATUS when
+# the request never produced a response. A hook must not raise.
+ResultHook = Callable[[str, str], None]
 
 
 class ParasailClient:
@@ -57,7 +60,11 @@ class ParasailClient:
         except httpx.TransportError:
             self._on_result(endpoint, TRANSPORT_ERROR_STATUS)
             raise transport_error()
-        self._on_result(endpoint, str(resp.status_code))
+        try:
+            self._on_result(endpoint, str(resp.status_code))
+        except BaseException:
+            await resp.aclose()
+            raise
         if resp.is_success:
             return resp
         try:

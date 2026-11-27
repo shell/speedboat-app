@@ -94,3 +94,27 @@ async def test_models_json_error_body_maps_and_reports_once():
         await client.get_models()
     assert exc.value.type == "model_not_found"
     assert results == [("models", "404")]
+
+
+@pytest.mark.anyio
+async def test_raising_result_hook_closes_streamed_response_and_propagates():
+    closed = []
+
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"data: [DONE]\n\n"
+
+        async def aclose(self):
+            closed.append(True)
+
+    def handler(request):
+        return httpx.Response(200, stream=Body(), headers={"content-type": "text/event-stream"})
+
+    def hook(endpoint, status):
+        raise RuntimeError("hook failed")
+
+    http = httpx.AsyncClient(base_url="http://upstream.test", transport=httpx.MockTransport(handler))
+    client = ParasailClient(http, "psk-test-secret", on_result=hook)
+    with pytest.raises(RuntimeError, match="hook failed"):
+        await client.open_chat_stream({"model": "m", "messages": []})
+    assert closed == [True]
