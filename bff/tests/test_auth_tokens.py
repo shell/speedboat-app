@@ -1,3 +1,4 @@
+import asyncio
 import time
 
 import jwt
@@ -51,3 +52,47 @@ def test_unknown_kid_rejected(verifier):
 def test_garbage_token_rejected(verifier):
     with pytest.raises(jwt.InvalidTokenError):
         verifier.verify("not.a.jwt")
+
+
+@pytest.mark.anyio
+async def test_averify_does_not_block_event_loop():
+    base_fetch = jwks_fetch()
+
+    def slow_fetch(url: str) -> dict:
+        time.sleep(0.3)  # a slow JWKS endpoint, fetched with blocking I/O
+        return base_fetch(url)
+
+    verifier = TokenVerifier(JWKS_URL, ISSUER, fetch=slow_fetch)
+    ticks = 0
+    done = asyncio.Event()
+
+    async def ticker():
+        nonlocal ticks
+        while not done.is_set():
+            ticks += 1
+            await asyncio.sleep(0.01)
+
+    task = asyncio.create_task(ticker())
+    try:
+        claims = await verifier.averify(make_token())
+    finally:
+        done.set()
+        await task
+    assert claims.sub == "user_alice"
+    assert ticks >= 10  # the loop kept running during the 0.3 s fetch
+
+
+@pytest.mark.anyio
+async def test_averify_concurrent_cold_cache():
+    fetches = []
+    base_fetch = jwks_fetch()
+
+    def counting_fetch(url: str) -> dict:
+        fetches.append(url)
+        time.sleep(0.05)
+        return base_fetch(url)
+
+    verifier = TokenVerifier(JWKS_URL, ISSUER, fetch=counting_fetch)
+    results = await asyncio.gather(*(verifier.averify(make_token()) for _ in range(5)))
+    assert all(c.sub == "user_alice" for c in results)
+    assert len(fetches) == 1  # serialised: one fetch fills the cache for the rest

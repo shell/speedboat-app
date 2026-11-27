@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -24,11 +26,21 @@ class Claims:
 
 
 class _JwksClient(jwt.PyJWKClient):
-    """PyJWKClient whose HTTP fetch can be replaced (tests use an httpx MockTransport)."""
+    """PyJWKClient whose HTTP fetch can be replaced (tests use an httpx MockTransport).
+
+    Used from worker threads (TokenVerifier.averify). PyJWT already holds an internal RLock in
+    get_signing_key; ours makes the lookup + cache + cooldown bookkeeping thread-safe without
+    relying on that detail.
+    """
 
     def __init__(self, uri: str, fetch: JwksFetch | None):
         super().__init__(uri, cache_jwk_set=True, lifespan=300, timeout=5)
         self._fetch = fetch
+        self._lock = threading.RLock()
+
+    def get_signing_key(self, kid: str) -> jwt.PyJWK:
+        with self._lock:
+            return super().get_signing_key(kid)
 
     def fetch_data(self) -> Any:
         if self._fetch is None:
@@ -44,10 +56,15 @@ class TokenVerifier:
         self._jwks = _JwksClient(jwks_url, fetch)
         self._issuer = issuer
 
+    async def averify(self, token: str) -> Claims:
+        """`verify` on a worker thread, so a slow JWKS fetch never blocks the event loop."""
+        return await asyncio.to_thread(self.verify, token)
+
     def verify(self, token: str) -> Claims:
         """Raises jwt.InvalidTokenError for any invalid token, IdpError("unavailable") if the JWKS is unreachable.
 
-        Synchronous: the JWKS is cached, so only a cold cache or an unknown kid does (blocking) I/O.
+        Synchronous and may block on a JWKS fetch (cold cache, cache expiry every 5 min, unknown
+        kid). Async code must use `averify`.
         """
         try:
             key = self._jwks.get_signing_key_from_jwt(token)

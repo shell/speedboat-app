@@ -139,6 +139,7 @@ class SessionStore:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(_SELECT, id_hash)
             if row is None:
+                await _delete_orphan(conn, id_hash)
                 return None
             now = self._now()
             if row["expires_at"] <= now:
@@ -168,6 +169,7 @@ class SessionStore:
     async def _revalidate_locked(self, conn: asyncpg.Connection, id_hash: bytes) -> Identity | None | _Unavailable:
         row = await conn.fetchrow(_SELECT + " FOR UPDATE OF s", id_hash)
         if row is None:
+            await _delete_orphan(conn, id_hash)
             return None
         now = self._now()
         if row["expires_at"] <= now:
@@ -198,7 +200,7 @@ class SessionStore:
 
         # The IdP has rotated the refresh token; from here on the new one must be kept.
         try:
-            claims = self._verifier.verify(result.access_token)
+            claims = await self._verifier.averify(result.access_token)
         except IdpError:
             log_event("auth.revalidate_unavailable", logging.WARNING, stage="jwks")
             await self._store_refresh_token(conn, id_hash, result.refresh_token)
@@ -247,3 +249,13 @@ class SessionStore:
 
 async def _delete(conn: asyncpg.Connection, id_hash: bytes) -> None:
     await conn.execute("DELETE FROM sessions WHERE id_hash = $1", id_hash)
+
+
+async def _delete_orphan(conn: asyncpg.Connection, id_hash: bytes) -> None:
+    """A session whose user is no longer a member of its org is dead: remove it so a later move
+    back to that org cannot resurrect it (with its old role)."""
+    await conn.execute(
+        "DELETE FROM sessions s WHERE s.id_hash = $1 AND NOT EXISTS ("
+        "SELECT 1 FROM memberships m WHERE m.user_id = s.user_id AND m.org_id = s.org_id)",
+        id_hash,
+    )

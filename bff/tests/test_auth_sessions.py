@@ -148,10 +148,9 @@ async def test_revalidates_after_exp(env, verifier):
     # Fresh again: no further refresh until the new token's exp.
     assert (await store.resolve(raw)).role == "member"
     assert len(idp.calls) == 1
-    # The rotated refresh token was stored and is what the next refresh sends.
+    # Past the session TTL (3600 s) the session is over: no refresh is attempted.
     clock.now += 3700
-    idp.next_refresh = "rt-third"
-    assert await store.resolve(raw) is None  # session ttl (3600) has passed
+    assert await store.resolve(raw) is None
     assert idp.calls == [REFRESH_1]
 
 
@@ -230,8 +229,40 @@ async def test_upsert_identity_moves_membership(env, verifier):
     async with pool.acquire() as conn:
         rows = await conn.fetch("SELECT org_id, role FROM memberships")
     assert [(r["org_id"], r["role"]) for r in rows] == [(moved.org_id, "member")]
-    # A session minted for the old org no longer resolves.
+    # Sessions minted for the old org are deleted by the move, not just orphaned...
+    assert await _session_count(pool) == 0
+    assert await store.resolve(raw) is None
+    # ...so moving back cannot resurrect the old cookie (with its old role).
+    await _alice(pool, org="org_acme", org_name="Acme", role="member")
     assert await store.resolve(raw) is None
     # Renames update the org.
     again = await _alice(pool, org="org_globex", org_name="Globex Corp", role="admin")
     assert again.org_id == moved.org_id and again.org_name == "Globex Corp" and again.role == "admin"
+
+
+async def test_upsert_keeps_sessions_in_same_org(env, verifier):
+    store, _, _, pool = env
+    _, raw = await _login(env, verifier)
+    await _alice(pool, role="member")  # same org, new role (e.g. a second login)
+    assert await _session_count(pool) == 1
+    assert await store.resolve(raw) is not None
+
+
+async def test_session_without_membership_is_deleted(env, verifier):
+    store, _, _, pool = env
+    _, raw = await _login(env, verifier)
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM memberships")
+    assert await store.resolve(raw) is None
+    assert await _session_count(pool) == 0
+
+
+async def test_stale_session_without_membership_is_deleted_without_refresh(env, verifier):
+    store, idp, clock, pool = env
+    _, raw = await _login(env, verifier)
+    clock.now += 301
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM memberships")
+    assert await store.resolve(raw) is None
+    assert await _session_count(pool) == 0
+    assert idp.calls == []

@@ -9,7 +9,7 @@ async def upsert_identity(
     conn: asyncpg.Connection, *, org_ext_id: str, org_name: str, user_ext_id: str, email: str, role: str
 ) -> Identity:
     """Create or refresh the org, user and membership. A user belongs to one org: if the IdP
-    moved them, the membership moves (and sessions minted for the old org stop resolving)."""
+    moved them, the membership moves and sessions minted for the old org are deleted."""
     role = "admin" if role == "admin" else "member"
     async with conn.transaction():
         org_id = await conn.fetchval(
@@ -32,4 +32,6 @@ async def upsert_identity(
             user_id,
             role,
         )
+        # Sessions minted for any other org end with the move.
+        await conn.execute("DELETE FROM sessions WHERE user_id = $1 AND org_id <> $2", user_id, org_id)
     return Identity(user_id=user_id, org_id=org_id, role=role, email=email, org_name=org_name)
