@@ -1,0 +1,44 @@
+# Run: docker run --rm -v "$PWD/ops/prometheus:/etc/prometheus" --entrypoint promtool \
+#        prom/prometheus:v3.16.0 test rules /etc/prometheus/rules.test.yml
+rule_files:
+  - rules.yml
+
+evaluation_interval: 15s
+
+tests:
+  # The BFF pre-creates every endpoint x status series at 0, so the first 401
+  # is a 0 -> 1 step that increase() can see.
+  - interval: 1m
+    input_series:
+      - series: 'upstream_requests_total{job="bff", endpoint="chat", status="401"}'
+        values: "0 0 0 1 1 1 1 1 1 1 1 1"
+      - series: 'upstream_requests_total{job="bff", endpoint="chat", status="200"}'
+        values: "0+5x11"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: UpstreamUnauthorized
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: UpstreamUnauthorized
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: bff
+              endpoint: chat
+              status: "401"
+            exp_annotations:
+              summary: "Upstream returned 401/403: check that PARASAIL_API_KEY is valid and not revoked."
+      # Once the 401 is older than the 5m window the alert resolves.
+      - eval_time: 10m
+        alertname: UpstreamUnauthorized
+        exp_alerts: []
+
+  # A series that only ever sits at 0 never fires.
+  - interval: 1m
+    input_series:
+      - series: 'upstream_requests_total{job="bff", endpoint="models", status="403"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: UpstreamUnauthorized
+        exp_alerts: []
