@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..chat_stream import StreamStats, relay_stream
 from ..faults import parse_faults
+from ..http_utils.constants import SSE_HEADERS, SSE_MEDIA_TYPE
 from ..obs.logging import log_event
 from ..obs.stream_telemetry import finish_stream
 from ..request_id import request_id_var
@@ -71,6 +72,6 @@ async def chat_completions(body: ChatRequest, request: Request):
             drop_after=faults.drop_after,
             on_finish=on_finish,
         ),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        media_type=SSE_MEDIA_TYPE,
+        headers=SSE_HEADERS,
     )

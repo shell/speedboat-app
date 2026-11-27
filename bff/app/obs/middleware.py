@@ -4,7 +4,8 @@ import time
 from fastapi.responses import JSONResponse
 
 from ..errors import ApiError, error_body
-from ..request_id import REQUEST_ID_HEADER, request_id_var, resolve_request_id
+from ..http_utils.constants import REQUEST_ID_HEADER
+from ..request_id import request_id_var, resolve_request_id
 from .logging import log_event
 from .metrics import Metrics, route_label
 
