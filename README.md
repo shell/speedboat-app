@@ -183,17 +183,16 @@ and will be rejected by the real API (`org_key_rejected`): replace it.
 ## Switch to real WorkOS
 
 Not run: I had no WorkOS account, so this path is unverified. The BFF talks to
-WorkOS through the same adapter it uses for `dev-idp`. These are BFF
-environment variables; `docker-compose.yml` currently hardcodes the dev values
-for the WorkOS block, `APP_PUBLIC_URL` and the master key, so a real run needs
-those lines changed to `${VAR}` passthroughs (or a deployment that sets them
-directly). Set
-`WORKOS_API_BASE_URL=https://api.workos.com`, `WORKOS_CLIENT_ID`,
-`WORKOS_API_KEY`, `WORKOS_ISSUER`, `APP_PUBLIC_URL`, `COOKIE_SECURE=true`, a
-fresh `KEY_ENCRYPTION_KEY` (`openssl rand -base64 32`) and `DEV_SEED=false`,
-and register `<APP_PUBLIC_URL>/api/auth/callback` as a redirect URI in
-WorkOS. The BFF refuses to start with the dev master key against a non-dev
-IdP. All variables are listed in [`.env.example`](.env.example).
+WorkOS through the same adapter it uses for `dev-idp`. Compose passes these
+through to the BFF, so setting them in `.env` is the whole switch:
+`WORKOS_API_BASE_URL=https://api.workos.com`, `WORKOS_AUTHORIZE_BASE_URL`
+(the same URL), `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_ISSUER`,
+`APP_PUBLIC_URL`, `COOKIE_SECURE=true`, a fresh `KEY_ENCRYPTION_KEY`
+(`openssl rand -base64 32`; `app` and `migrate` both read it, so seeding with a
+custom key works) and `DEV_SEED=false`. Register `<APP_PUBLIC_URL>/api/auth/callback`
+as a redirect URI in WorkOS. The BFF refuses to start with the dev master key
+when `WORKOS_API_BASE_URL` starts with `https://`. All variables are listed in
+[`.env.example`](.env.example).
 
 ## The deliberate mock change
 

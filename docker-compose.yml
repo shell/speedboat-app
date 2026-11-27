@@ -69,12 +69,15 @@ services:
     environment:
       PARASAIL_BASE_URL: ${PARASAIL_BASE_URL:-http://mock:3001}
       DATABASE_URL: postgresql://app_user:app_user@db:5432/speedboat
-      WORKOS_API_BASE_URL: http://dev-idp:8081
-      WORKOS_AUTHORIZE_BASE_URL: http://localhost:8081
-      WORKOS_CLIENT_ID: ${DEV_IDP_CLIENT_ID:-client_dev}
-      WORKOS_API_KEY: ${DEV_IDP_CLIENT_SECRET:-sk_dev_secret}
+      WORKOS_API_BASE_URL: ${WORKOS_API_BASE_URL:-http://dev-idp:8081}
+      WORKOS_AUTHORIZE_BASE_URL: ${WORKOS_AUTHORIZE_BASE_URL:-http://localhost:8081}
+      WORKOS_CLIENT_ID: ${WORKOS_CLIENT_ID:-${DEV_IDP_CLIENT_ID:-client_dev}}
+      WORKOS_API_KEY: ${WORKOS_API_KEY:-${DEV_IDP_CLIENT_SECRET:-sk_dev_secret}}
       WORKOS_ISSUER: ${WORKOS_ISSUER:-http://dev-idp:8081/user_management/${DEV_IDP_CLIENT_ID:-client_dev}}
-      APP_PUBLIC_URL: http://localhost:8080
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8080}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+      SESSION_TTL_S: ${SESSION_TTL_S:-43200}
+      KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:-}
       BFF_ENABLE_FAULTS: ${BFF_ENABLE_FAULTS:-true}
       PROMETHEUS_PUBLIC_URL: ${PROMETHEUS_PUBLIC_URL:-http://localhost:9091}
       METRICS_PORT: ${METRICS_PORT:-9464}
