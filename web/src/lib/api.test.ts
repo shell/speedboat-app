@@ -209,3 +209,38 @@ test("read failure mid-stream is stream_interrupted", async () => {
   expect(e.requestId).toBe("hdr");
   expect(deltas).toEqual(["Hi"]);
 });
+
+test("fetchModels sends X-Request-ID", async () => {
+  let init: RequestInit | undefined;
+  const f = (async (_u: string, i: RequestInit) => {
+    init = i;
+    return new Response(JSON.stringify({ data: [] }));
+  }) as unknown as typeof fetch;
+  await fetchModels({ fetchImpl: f });
+  const rid = (init?.headers as Record<string, string>)["X-Request-ID"];
+  expect(rid).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+test("fetchModels rejects a 200 body without a data list", async () => {
+  let sent = "";
+  const f = (async (_u: string, i: RequestInit) => {
+    sent = (i.headers as Record<string, string>)["X-Request-ID"];
+    return new Response(JSON.stringify({ object: "list" }));
+  }) as unknown as typeof fetch;
+  const e = (await fetchModels({ fetchImpl: f }).catch((x) => x)) as ApiError;
+  expect(e).toBeInstanceOf(ApiError);
+  expect(e.type).toBe("app_unreachable");
+  expect(e.requestId).toBe(sent);
+});
+
+test("non-json 413 is request_too_large and not retryable", async () => {
+  const f = (async () =>
+    new Response("<html>413 Request Entity Too Large</html>", { status: 413 })) as unknown as typeof fetch;
+  const { p } = await run(f);
+  const e = (await p.catch((x) => x)) as ApiError;
+  expect(e).toBeInstanceOf(ApiError);
+  expect(e.type).toBe("request_too_large");
+  expect(e.code).toBe(413);
+  expect(e.retryable).toBe(false);
+  expect(e.requestId).toBe("rid-1");
+});

@@ -74,10 +74,13 @@ async function errorFromResponse(res: Response, fallbackId: string): Promise<Api
   } catch {
     // non-JSON body (e.g. nginx HTML 502)
   }
-  return (
-    errorFromEnvelope(payload, headerId, fallbackId) ??
-    new ApiError("app_unreachable", res.status, `Service unavailable (HTTP ${res.status})`, headerId ?? fallbackId, true)
-  );
+  const envelope = errorFromEnvelope(payload, headerId, fallbackId);
+  if (envelope) return envelope;
+  if (res.status === 413) {
+    // nginx client_max_body_size rejects before the BFF sees the request.
+    return new ApiError("request_too_large", 413, "Request too large (HTTP 413)", headerId ?? fallbackId, false);
+  }
+  return new ApiError("app_unreachable", res.status, `Service unavailable (HTTP ${res.status})`, headerId ?? fallbackId, true);
 }
 
 function unreachable(requestId: string): ApiError {
@@ -89,17 +92,20 @@ export async function fetchModels(opts: FetchOpts = {}): Promise<Model[]> {
   const rid = newRequestId();
   let res: Response;
   try {
-    res = await f("/api/models", { signal: opts.signal });
+    res = await f("/api/models", { signal: opts.signal, headers: { "X-Request-ID": rid } });
   } catch (e) {
     if (e instanceof TypeError) throw unreachable(rid);
     throw e;
   }
   if (!res.ok) throw await errorFromResponse(res, rid);
+  let body: { data?: unknown } | null;
   try {
-    return ((await res.json()) as { data: Model[] }).data;
+    body = (await res.json()) as { data?: unknown } | null;
   } catch {
-    throw unreachable(res.headers.get("X-Request-ID") ?? rid);
+    body = null;
   }
+  if (!body || !Array.isArray(body.data)) throw unreachable(res.headers.get("X-Request-ID") ?? rid);
+  return body.data as Model[];
 }
 
 export async function fetchConfig(opts: FetchOpts = {}): Promise<AppConfig> {

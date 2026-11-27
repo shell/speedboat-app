@@ -62,10 +62,10 @@ export function useRunner(faults: Faults, models: Model[]) {
                 }
               : { durationMs },
           });
-          dispatch({ type: "variant/finish", variantId, status: "done" });
+          dispatch({ type: "variant/finish", variantId, status: "done", now: Date.now() });
         } else {
           dispatch({ type: "variant/meta", variantId, meta: { durationMs } });
-          dispatch({ type: "variant/finish", variantId, status: "stopped" });
+          dispatch({ type: "variant/finish", variantId, status: "stopped", now: Date.now() });
         }
       } catch (e) {
         const error: ApiErrorShape =
@@ -79,7 +79,7 @@ export function useRunner(faults: Faults, models: Model[]) {
                 retryable: true,
               };
         dispatch({ type: "variant/meta", variantId, meta: { durationMs: elapsed() } });
-        dispatch({ type: "variant/finish", variantId, status: "error", error });
+        dispatch({ type: "variant/finish", variantId, status: "error", error, now: Date.now() });
       } finally {
         if (inflight.current?.variantId === variantId) {
           inflight.current = null;

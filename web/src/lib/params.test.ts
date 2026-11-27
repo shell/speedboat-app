@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { countStop, parseSeed, parseStop, promptEstimate, requestBody } from "./params";
+import { countStop, PARAM_BOUNDS, parseMaxTokens, parseSeed, parseStop, promptEstimate, requestBody } from "./params";
 import { DEFAULT_PARAMS } from "../state/types";
 
 test("parseStop trims, drops blanks, caps at 4", () => {
@@ -32,4 +32,19 @@ test("promptEstimate sums estimateTokens over messages", () => {
     { role: "system", content: "abcd" },
     { role: "user", content: "abcde" },
   ])).toBe(3);
+});
+
+test("param bounds match BFF validation", () => {
+  expect(PARAM_BOUNDS.top_p).toEqual({ min: 0.01, max: 1 });
+  expect(PARAM_BOUNDS.max_tokens).toEqual({ min: 1, max: 32768 });
+});
+
+test("parseMaxTokens accepts whole numbers in 1..32768 only", () => {
+  expect(parseMaxTokens("1")).toBe(1);
+  expect(parseMaxTokens("32768")).toBe(32768);
+  expect(parseMaxTokens("32769")).toBeUndefined();
+  expect(parseMaxTokens("0")).toBeUndefined();
+  expect(parseMaxTokens("1.5")).toBeUndefined();
+  expect(parseMaxTokens("")).toBeUndefined();
+  expect(parseMaxTokens("abc")).toBeUndefined();
 });

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useRef, type Dispatch, type ReactNode } from "react";
 import { reducer } from "./reducer";
-import { loadState, safeWrite, serializeState, STORAGE_KEY } from "./persist";
+import { loadState, parsePersisted, safeWrite, serializeState, STORAGE_KEY } from "./persist";
 import type { Action, Chat, PlaygroundState } from "./types";
 
 type Playground = { state: PlaygroundState; dispatch: Dispatch<Action>; activeChat: Chat };
@@ -48,6 +48,19 @@ export function PlaygroundProvider({ children }: { children: ReactNode }) {
     const flush = () => persist(latest.current);
     window.addEventListener("pagehide", flush);
     return () => window.removeEventListener("pagehide", flush);
+  }, []);
+
+  // Another tab wrote its state: fold it in instead of overwriting it on our next write.
+  // `storage` only fires in *other* tabs, and a no-op merge keeps the same state object,
+  // so the debounced write above does not echo back and forth between tabs.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY || e.newValue === null) return;
+      const incoming = parsePersisted(e.newValue);
+      if (incoming) dispatch({ type: "state/merge", incoming });
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   const activeChat = state.chats.find((c) => c.id === state.activeChatId) ?? null;

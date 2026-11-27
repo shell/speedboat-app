@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { countStop, MAX_STOP, parseSeed, parseStop } from "../lib/params";
+import { countStop, MAX_STOP, PARAM_BOUNDS, parseMaxTokens, parseSeed, parseStop } from "../lib/params";
 import { DEFAULT_PARAMS, type Params } from "../state/types";
 
 type Props = { params: Params; onChange(p: Partial<Params>): void };
@@ -68,12 +68,19 @@ function ParamsForm({ params, onChange }: Props) {
       <SliderField
         label="Temperature"
         value={params.temperature}
-        min={0}
-        max={2}
+        min={PARAM_BOUNDS.temperature.min}
+        max={PARAM_BOUNDS.temperature.max}
         step={0.01}
         onCommit={(n) => onChange({ temperature: n })}
       />
-      <SliderField label="Top P" value={params.top_p} min={0} max={1} step={0.01} onCommit={(n) => onChange({ top_p: n })} />
+      <SliderField
+        label="Top P"
+        value={params.top_p}
+        min={PARAM_BOUNDS.top_p.min}
+        max={PARAM_BOUNDS.top_p.max}
+        step={0.01}
+        onCommit={(n) => onChange({ top_p: n })}
+      />
 
       <div className="field">
         <label className="field-label" htmlFor={ids.max}>
@@ -83,13 +90,14 @@ function ParamsForm({ params, onChange }: Props) {
           id={ids.max}
           type="number"
           className="input input-compact num"
-          min={1}
+          min={PARAM_BOUNDS.max_tokens.min}
+          max={PARAM_BOUNDS.max_tokens.max}
           step={1}
           value={maxText}
           onChange={(e) => {
             setMaxText(e.target.value);
-            const n = Number(e.target.value);
-            if (Number.isSafeInteger(n) && n >= 1) onChange({ max_tokens: n });
+            const n = parseMaxTokens(e.target.value);
+            if (n !== undefined) onChange({ max_tokens: n });
           }}
           onBlur={() => setMaxText(String(params.max_tokens))}
         />

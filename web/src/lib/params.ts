@@ -4,6 +4,21 @@ import { estimateTokens } from "./cost";
 
 export const MAX_STOP = 4;
 
+/** Must match the BFF's ChatRequest validation (top_p > 0, max_tokens <= 32768). */
+export const PARAM_BOUNDS = {
+  temperature: { min: 0, max: 2 },
+  top_p: { min: 0.01, max: 1 },
+  max_tokens: { min: 1, max: 32768 },
+} as const;
+
+/** Max tokens field: a whole number within PARAM_BOUNDS.max_tokens, else undefined (invalid). */
+export function parseMaxTokens(text: string): number | undefined {
+  if (text.trim() === "") return undefined;
+  const n = Number(text);
+  const { min, max } = PARAM_BOUNDS.max_tokens;
+  return Number.isSafeInteger(n) && n >= min && n <= max ? n : undefined;
+}
+
 /** Comma-separated stop sequences → trimmed, non-empty, at most MAX_STOP. */
 export function parseStop(text: string): string[] {
   return text
