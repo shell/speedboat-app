@@ -20,28 +20,24 @@ def finish_stream(
     request_id: str | None = None,
 ) -> dict:
     """Record metrics and the chat.stream_end log for a finished stream (no content)."""
-    try:
-        model = stats.model_label
-        ttft_ms = round((stats.first_token_at - stats.started_at) * 1000) if stats.first_token_at is not None else None
-        duration_ms = round((now - stats.started_at) * 1000)
-        prompt = stats.usage.prompt_tokens if stats.usage else None
-        completion = stats.usage.completion_tokens if stats.usage else None
-        cost = None
-        if pricing is not None and prompt is not None and completion is not None:
-            cost = pricing.cost_usd(prompt, completion)
-        metrics.llm_stream_outcomes.labels(model, stats.outcome).inc()
-        if ttft_ms is not None:
-            metrics.llm_ttft.labels(model).observe(stats.first_token_at - stats.started_at)
-        metrics.llm_stream_duration.labels(model).observe(now - stats.started_at)
-        if prompt is not None:
-            metrics.llm_tokens.labels(model, "prompt").inc(prompt)
-        if completion is not None:
-            metrics.llm_tokens.labels(model, "completion").inc(completion)
-        if cost is not None:
-            metrics.llm_cost.labels(model).inc(cost)
-    finally:
-        # Always release the gauge, even if a metric op above raises.
-        metrics.llm_active_streams.dec()
+    model = stats.model_label
+    ttft_ms = round((stats.first_token_at - stats.started_at) * 1000) if stats.first_token_at is not None else None
+    duration_ms = round((now - stats.started_at) * 1000)
+    prompt = stats.usage.prompt_tokens if stats.usage else None
+    completion = stats.usage.completion_tokens if stats.usage else None
+    cost = None
+    if pricing is not None and prompt is not None and completion is not None:
+        cost = pricing.cost_usd(prompt, completion)
+    metrics.llm_stream_outcomes.labels(model, stats.outcome).inc()
+    if ttft_ms is not None:
+        metrics.llm_ttft.labels(model).observe(stats.first_token_at - stats.started_at)
+    metrics.llm_stream_duration.labels(model).observe(now - stats.started_at)
+    if prompt is not None:
+        metrics.llm_tokens.labels(model, "prompt").inc(prompt)
+    if completion is not None:
+        metrics.llm_tokens.labels(model, "completion").inc(completion)
+    if cost is not None:
+        metrics.llm_cost.labels(model).inc(cost)
 
     summary = {
         "model": model,

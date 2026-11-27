@@ -12,6 +12,7 @@ from .obs.middleware import ObservabilityMiddleware
 from .routes import chat as chat_routes
 from .routes import meta as meta_routes
 from .routes import models as models_routes
+from .chat.service import ChatService
 from .chat.telemetry import init_outcome_series
 from .parasail import ModelCatalog, ParasailClient
 from .parasail.catalog import UNKNOWN_MODEL_LABEL
@@ -35,6 +36,7 @@ def create_app(
     parasail = ParasailClient(http_client, settings.parasail_api_key, metrics)
     catalog = ModelCatalog(parasail, on_model=lambda model: init_outcome_series(metrics, model))
     init_outcome_series(metrics, UNKNOWN_MODEL_LABEL)
+    chat = ChatService(parasail=parasail, catalog=catalog, metrics=metrics)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -55,6 +57,7 @@ def create_app(
     app.state.metrics = metrics
     app.state.parasail = parasail
     app.state.catalog = catalog
+    app.state.chat = chat
     install_error_handlers(app)
     # Last added runs first: Observability (request id, access log, metrics)
     # wraps ErrorBoundary, which turns unhandled exceptions into a 500 envelope.

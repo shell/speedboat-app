@@ -1,16 +1,11 @@
-import logging
-import time
 from typing import Literal
 
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..chat.stream import StreamStats, relay_stream
-from ..chat.telemetry import finish_stream
 from ..faults import parse_faults
 from ..http_utils.constants import SSE_HEADERS, SSE_MEDIA_TYPE
-from ..obs.logging import log_event
 from ..obs.request_id import request_id_var
 
 router = APIRouter()
@@ -39,35 +34,10 @@ class ChatRequest(BaseModel):
 
 @router.post("/api/chat/completions")
 async def chat_completions(body: ChatRequest, request: Request):
-    state = request.app.state
-    started_at = time.monotonic()
-    faults = parse_faults(request.headers, state.settings.faults_enabled)
-    request_id = request_id_var.get()
-    await state.catalog.ensure_loaded()
-    # Built before opening upstream so a failure here cannot leak the response.
-    stats = StreamStats(model_label=state.catalog.label_for(body.model), started_at=started_at)
-    pricing = state.catalog.pricing_for(body.model)
-    # Opened before the StreamingResponse so pre-stream upstream errors become
-    # a JSON envelope with the mapped status rather than a 200 SSE stream.
-    upstream = await state.parasail.open_chat_stream(body.model_dump(exclude_none=True), simulate=faults.simulate)
-    state.metrics.llm_active_streams.inc()
-
-    def on_finish(s: StreamStats) -> None:
-        # May run outside the request context (async-generator finalizer) and
-        # must never raise: telemetry cannot break stream teardown.
-        try:
-            finish_stream(s, metrics=state.metrics, pricing=pricing, now=time.monotonic(), request_id=request_id)
-        except Exception as e:
-            log_event("chat.telemetry_failed", logging.ERROR, request_id=request_id, error_type=type(e).__name__)
-
-    return StreamingResponse(
-        relay_stream(
-            upstream,
-            stats,
-            request_id=request_id,
-            drop_after=faults.drop_after,
-            on_finish=on_finish,
-        ),
-        media_type=SSE_MEDIA_TYPE,
-        headers=SSE_HEADERS,
+    faults = parse_faults(request.headers, request.app.state.settings.faults_enabled)
+    # Started before the StreamingResponse so pre-stream errors become a JSON
+    # envelope with the mapped status rather than a 200 SSE stream.
+    stream = await request.app.state.chat.start(
+        body.model_dump(exclude_none=True), faults=faults, request_id=request_id_var.get()
     )
+    return StreamingResponse(stream, media_type=SSE_MEDIA_TYPE, headers=SSE_HEADERS)

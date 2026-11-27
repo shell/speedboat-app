@@ -43,7 +43,6 @@ def test_stream_end_summary(m):
 
 
 def test_completed_stream_metrics(m, reg):
-    m.llm_active_streams.inc()
     finish_stream(stats(), metrics=m, pricing=Pricing(0.40, 0.80), now=11.0)
     g = reg.get_sample_value
     assert g("llm_stream_outcomes_total", {"model": MODEL, "outcome": "completed"}) == 1
@@ -52,7 +51,6 @@ def test_completed_stream_metrics(m, reg):
     assert g("llm_tokens_total", {"model": MODEL, "kind": "prompt"}) == 10
     assert g("llm_tokens_total", {"model": MODEL, "kind": "completion"}) == 20
     assert g("llm_cost_usd_total", {"model": MODEL}) == pytest.approx(2e-5)
-    assert g("llm_active_streams") == 0
 
 
 def test_aborted_without_token(m, reg):
@@ -126,7 +124,7 @@ def test_no_prompt_text_or_key_in_logs(make_client, caplog):
 
 
 def test_telemetry_failure_does_not_break_stream(make_client, caplog, monkeypatch):
-    import app.routes.chat as chat_mod
+    import app.chat.service as chat_mod
 
     def boom(*a, **k):
         raise RuntimeError("bug")
@@ -138,15 +136,3 @@ def test_telemetry_failure_does_not_break_stream(make_client, caplog, monkeypatc
     assert r.status_code == 200 and "[DONE]" in r.text
     assert any(x.getMessage() == "chat.telemetry_failed" for x in caplog.records)
 
-
-def test_active_streams_decremented_even_if_metric_op_raises(m, reg, monkeypatch):
-    m.llm_active_streams.inc()
-
-    class Boom:
-        def labels(self, *a, **k):
-            raise RuntimeError("metric bug")
-
-    monkeypatch.setattr(m, "llm_stream_outcomes", Boom())
-    with pytest.raises(RuntimeError):
-        finish_stream(stats(), metrics=m, pricing=None, now=11.0)
-    assert reg.get_sample_value("llm_active_streams") == 0
