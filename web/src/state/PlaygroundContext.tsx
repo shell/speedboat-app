@@ -47,7 +47,11 @@ export function PlaygroundProvider({ storageKey, children }: { storageKey: strin
   useEffect(() => {
     const flush = () => persist(storageKey, latest.current);
     window.addEventListener("pagehide", flush);
-    return () => window.removeEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      // Unmount (sign-out, session loss) must not drop the pending debounce.
+      flush();
+    };
   }, [storageKey]);
 
   const activeChat = state.chats.find((c) => c.id === state.activeChatId) ?? null;

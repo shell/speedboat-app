@@ -1,10 +1,3 @@
-export const AUTH_ERROR_COPY: Record<string, string> = {
-  state_mismatch: "Sign-in didn't complete. Try again.",
-  login_failed: "Sign-in didn't complete. Try again.",
-  no_organization: "Your account isn't in an organization yet. Ask an admin to invite you.",
-  idp_unavailable: "Sign-in service is unavailable. Try again in a moment.",
-};
-
 export const SHARE_HASH_KEY = "speedboat.pendingHash";
 
 export function SignIn({ error }: { error?: string | null }) {

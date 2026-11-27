@@ -4,7 +4,8 @@ import { useMe } from "../hooks/useMe";
 import { logout } from "../lib/api";
 import { dropLegacy, storageKeyFor } from "../state/persist";
 import { PlaygroundProvider } from "../state/PlaygroundContext";
-import { AUTH_ERROR_COPY, SHARE_HASH_KEY, SignIn } from "./SignIn";
+import { authErrorCopy } from "../lib/authError";
+import { SHARE_HASH_KEY, SignIn } from "./SignIn";
 
 function takeAuthError(): string | null {
   const url = new URL(window.location.href);
@@ -12,7 +13,7 @@ function takeAuthError(): string | null {
   if (code === null) return null;
   url.searchParams.delete("auth_error");
   history.replaceState(null, "", url.pathname + url.search + url.hash);
-  return AUTH_ERROR_COPY[code] ?? AUTH_ERROR_COPY.login_failed;
+  return authErrorCopy(code);
 }
 
 function restoreShareHash(): void {
