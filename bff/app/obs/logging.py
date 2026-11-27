@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 
 from .request_id import request_id_var
 
+LOGGER_NAME = "bff"
+
 _RESERVED = {"ts", "level", "event", "request_id"}
 
 
@@ -38,7 +40,18 @@ def configure_logging(level: str) -> None:
         lg.propagate = True
 
 
-def log_event(event: str, level: int = logging.INFO, *, request_id: str | None = None, **fields) -> None:
-    """`request_id` overrides the context value (for code running outside the request context)."""
+def log_event(
+    event: str,
+    level: int = logging.INFO,
+    *,
+    request_id: str | None = None,
+    exc_info: bool = False,
+    **fields,
+) -> None:
+    """The one way app code logs: a JSON line named `event` with `fields`.
+
+    `request_id` overrides the context value (for code running outside the
+    request context); `exc_info=True` attaches the current traceback.
+    """
     rid = request_id if request_id is not None else request_id_var.get()
-    logging.getLogger("bff").log(level, event, extra={"fields": fields, "request_id": rid})
+    logging.getLogger(LOGGER_NAME).log(level, event, exc_info=exc_info, extra={"fields": fields, "request_id": rid})

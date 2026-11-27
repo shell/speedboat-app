@@ -10,6 +10,7 @@ from app.chat.stream import StreamStats
 from app.obs.logging import JsonFormatter
 from app.obs.metrics import Metrics
 from app.chat.telemetry import finish_stream
+from app.obs.logging import LOGGER_NAME
 from app.obs.request_id import request_id_var
 from conftest import MODEL_70B
 
@@ -77,7 +78,7 @@ def test_stream_end_carries_request_id_outside_context(m):
         def emit(self, record):
             records.append(record)
 
-    lg = logging.getLogger("bff")
+    lg = logging.getLogger(LOGGER_NAME)
     h = H()
     lg.addHandler(h)
     old = lg.level

@@ -73,6 +73,9 @@ def test_unhandled_exception_500_has_header_envelope_and_is_counted_once(registr
     assert r.json()["error"]["request_id"] == "abcdefgh1234"
     assert registry.get_sample_value("bff_http_requests_total", {"route": "/boom", "method": "GET", "status": "500"}) == 1
     assert len([x for x in caplog.records if x.getMessage() == "http.request"]) == 1
+    unhandled = [x for x in caplog.records if x.getMessage() == "http.unhandled_exception"]
+    assert len(unhandled) == 1 and unhandled[0].exc_info is not None
+    assert "kaboom" in JsonFormatter().format(unhandled[0])
 
 
 def _free_port():

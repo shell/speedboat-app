@@ -52,7 +52,7 @@ class ObservabilityMiddleware:
         except Exception:
             # Handle here (not in ServerErrorMiddleware, which sits outside us)
             # so the 500 carries X-Request-ID and is counted/logged once.
-            logging.getLogger("bff").exception("unhandled exception")
+            log_event("http.unhandled_exception", logging.ERROR, exc_info=True)
             if response_started:
                 raise
             err = ApiError("internal_error", 500, "Internal server error.", False)
