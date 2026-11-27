@@ -1,7 +1,12 @@
 from ..obs.logging import log_event
-from ..obs.metrics import Metrics
+from ..obs.metrics import OTHER_LABEL, Metrics
 from ..parasail import Pricing
 from .stream import StreamOutcome, StreamStats
+
+
+def model_label(model: str, *, known: bool) -> str:
+    """The `model` metric label: bounds its cardinality to models the catalog lists."""
+    return model if known else OTHER_LABEL
 
 
 def init_outcome_series(metrics: Metrics, model: str) -> None:

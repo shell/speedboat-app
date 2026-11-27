@@ -7,7 +7,7 @@ from ..obs.logging import log_event
 from ..obs.metrics import Metrics
 from ..parasail import ModelCatalog, ParasailClient, Pricing
 from .stream import StreamStats, relay_stream
-from .telemetry import finish_stream
+from .telemetry import finish_stream, model_label
 
 
 class ChatService:
@@ -36,7 +36,7 @@ class ChatService:
         model = payload["model"]
         await self._catalog.ensure_loaded()
         # Built before opening upstream so a failure here cannot leak the response.
-        stats = StreamStats(model_label=self._catalog.label_for(model), started_at=started_at)
+        stats = StreamStats(model_label=model_label(model, known=self._catalog.knows(model)), started_at=started_at)
         pricing = self._catalog.pricing_for(model)
         stream = await self._parasail.open_chat_stream(payload, simulate=faults.simulate)
         self._metrics.llm_active_streams.inc()

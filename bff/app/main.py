@@ -9,11 +9,10 @@ from .chat.service import ChatService
 from .chat.telemetry import init_outcome_series
 from .error_handlers import ErrorBoundaryMiddleware, install_error_handlers
 from .obs.logging import configure_logging
-from .obs.metrics import Metrics, upstream_result_counter
+from .obs.metrics import OTHER_LABEL, Metrics, upstream_result_counter
 from .obs.middleware import ObservabilityMiddleware
 from .obs.request_id import request_id_var
 from .parasail import ENDPOINTS, TRACKED_STATUSES, ModelCatalog, ParasailClient
-from .parasail.catalog import UNKNOWN_MODEL_LABEL
 from .parasail.constants import DEFAULT_TIMEOUT
 from .routes import chat as chat_routes
 from .routes import meta as meta_routes
@@ -41,7 +40,7 @@ def create_app(
         on_result=upstream_result_counter(metrics, ENDPOINTS, TRACKED_STATUSES),
     )
     catalog = ModelCatalog(parasail, on_model=lambda model: init_outcome_series(metrics, model))
-    init_outcome_series(metrics, UNKNOWN_MODEL_LABEL)
+    init_outcome_series(metrics, OTHER_LABEL)
     chat = ChatService(parasail=parasail, catalog=catalog, metrics=metrics)
 
     @asynccontextmanager

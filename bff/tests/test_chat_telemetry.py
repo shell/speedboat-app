@@ -9,7 +9,7 @@ from app.chat.stream import StreamStats
 from app.parasail import Pricing, Usage
 from app.obs.logging import JsonFormatter
 from app.obs.metrics import Metrics
-from app.chat.telemetry import finish_stream
+from app.chat.telemetry import finish_stream, model_label
 from app.obs.logging import LOGGER_NAME
 from app.obs.request_id import request_id_var
 from conftest import MODEL_70B
@@ -136,3 +136,8 @@ def test_telemetry_failure_does_not_break_stream(make_client, caplog, monkeypatc
     assert r.status_code == 200 and "[DONE]" in r.text
     assert any(x.getMessage() == "chat.telemetry_failed" for x in caplog.records)
 
+
+
+def test_model_label_is_the_id_when_known_else_other():
+    assert model_label(MODEL, known=True) == MODEL
+    assert model_label("never-listed", known=False) == "other"

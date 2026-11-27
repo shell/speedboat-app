@@ -2,6 +2,10 @@ from collections.abc import Callable, Iterable
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
+# Fallback label value that bounds cardinality for any unbounded label (unknown model, unmatched route).
+OTHER_LABEL = "other"
+
+
 class Metrics:
     def __init__(self, registry: CollectorRegistry):
         self.registry = registry

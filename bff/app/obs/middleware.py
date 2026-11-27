@@ -4,15 +4,13 @@ from ..http_utils.asgi import get_header, with_header
 from ..http_utils.constants import REQUEST_ID_HEADER
 from .request_id import request_id_var, resolve_request_id
 from .logging import log_event
-from .metrics import Metrics
-
-UNMATCHED_ROUTE = "other"
+from .metrics import OTHER_LABEL, Metrics
 
 
 def route_label(scope) -> str:
     """Matched route template (bounded cardinality); unmatched paths share one label."""
     route = scope.get("route")
-    return getattr(route, "path", None) or UNMATCHED_ROUTE
+    return getattr(route, "path", None) or OTHER_LABEL
 
 
 class ObservabilityMiddleware:
