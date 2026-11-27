@@ -28,7 +28,7 @@ from the final `usage` chunk).
 ## Stack
 
 - **Frontend:** React 19 + TypeScript. Vite is used only as the compiler/dev server. No state, query or CSS libraries: `useReducer` + Context and plain CSS custom properties. The one extra runtime dep is `react-markdown`. Share links use native `CompressionStream`.
-- **Backend (if any beyond the mock):** Python 3.12 FastAPI BFF (httpx, `prometheus_client`) behind nginx. nginx serves the SPA, mints request IDs and proxies `/api` with SSE-safe settings. It is also where load balancing and `limit_req` would go at 10×.
+- **Backend (if any beyond the mock):** Python 3.12 FastAPI BFF (httpx, `prometheus_client`) behind nginx. nginx serves the SPA, mints request IDs and proxies `/api` with SSE-safe settings. It is also where load balancing and `limit_req` would go at 10×. Inside the BFF: `routes/` (HTTP only) → `chat/` (stream relay and telemetry) → `parasail/` (client, model catalog, error and SSE mapping), with `obs/` (logs, request IDs, metrics) as a leaf. The core modules don't import FastAPI.
 - **DB:** None. Browser `localStorage`, versioned and capped at 50 chats.
 - **Local run command:** `docker compose up --build`
 - **Hosting / preview URL, if any:** None; local only.
@@ -46,6 +46,9 @@ Claude Code, used heavily.
   - shallow localStorage validation that would crash on every load;
   - auto-scroll fighting the user;
   - share links with no decompression size cap.
+- **Post-build review and refactor.** After the build I had Claude Code re-review `bff/app` for module boundaries, separation of concerns and DRY. That produced five refactor plans (`docs/superpowers/plans/2026-11-27-*`), run the same way: a subagent per task, a reviewer per task, a final whole-branch review. External behaviour stayed frozen. The pass also found real bugs:
+  - a chat stream whose response failed before the first byte never closed its upstream connection and left `llm_active_streams` at +1;
+  - `configure_logging()` re-enabled uvicorn's access log, so every request was logged twice (found while tailing logs).
 - **Docs and verification.** This document and `architecture-notes.md` were drafted by Claude Code from the spec, the code and the review log. The clean-clone verification was also run by Claude Code.
 
 `TODO(candidate): rewrite in your own words`
@@ -56,17 +59,23 @@ Claude Code, used heavily.
 - **User auth and server-side, tenant-aware history.** Each is a full extension on its own. History is browser-only, and the BFF must not be deployed publicly as-is.
 - **Grafana, Alertmanager, OTel traces.** Prometheus's own UI and `/alerts` page show the same signals with two fewer services.
 - **Two-model side-by-side.** Compare works on re-run variants of the same turn instead. That answers the user story "did my system-prompt change help?"
-- **Component/DOM tests.** Vitest covers the pure logic: SSE parser, API client, reducer, persistence, share codec, cost, params. I chose not to add jsdom/testing-library under the minimal-tech rule. The UI was verified with scripted headless-browser runs instead.
+- **Component/DOM tests.** Vitest (`web/tests/`, mirroring `web/src/`) covers the pure logic: SSE parser, API client, reducer, persistence, share codec, cost, params. I chose not to add jsdom/testing-library under the minimal-tech rule. The UI was verified with scripted headless-browser runs instead.
 - **A preview deploy.** The time went to the local path. Also, an unauthenticated key-holding proxy is not something to put on the internet.
 - **A persistence `migrate` function.** There is only schema v1, so a version mismatch currently resets local history.
 
 ## What breaks at 10× / 100×
 
 - **First thing that breaks:** The single shared upstream key. Every user shares its rate limit, and there is no per-user limit, so one heavy user turns into 429s for everyone. `UpstreamErrorRateHigh` would fire, but nothing prevents it.
-- **Second:** The single BFF process. An async worker holds many concurrent streams fine, but adding uvicorn workers breaks the in-process Prometheus registry (it needs multiprocess mode). Scaling replicas behind nginx also needs an `upstream` block and DNS re-resolution: nginx resolves `app` once at startup. On the client, long transcripts re-render on every token delta.
+- **Second:** The single BFF process.
+  - Python runs one event loop on one core per process, and the per-chunk SSE work (parse, count, re-send) is CPU.
+  - The upstream pool is capped at 100 connections per process (`DEFAULT_LIMITS`). On HTTP/1.1 each open stream holds one, so stream 101 waits 5s and then fails as 504 `upstream_unreachable`.
+  - Adding uvicorn workers breaks the in-process Prometheus registry (it needs multiprocess mode), and each worker gets its own pool and catalog.
+  - Scaling replicas behind nginx needs an `upstream` block and DNS re-resolution: nginx resolves `app` once at startup.
+  - On the client, long transcripts re-render on every token delta. Over plain HTTP/1.1 a browser holds 6 connections per origin, and each SSE stream pins one.
 - **What I'd do about it:**
   - Per-user identity and quotas, with nginx `limit_req` per user or IP.
-  - App replicas, each a single worker scraped individually, behind an nginx `upstream` block.
+  - TLS with HTTP/2 at nginx, which lifts the browser's 6-connection limit.
+  - App replicas, each a single worker scraped individually, behind an nginx `upstream` block. A metric for pool waits, and a distinct error when the pool is full.
   - Token deltas batched per animation frame.
   - At 100×: per-tenant keys, server-side history, and request-level spend caps.
 
@@ -102,7 +111,15 @@ Start with `README.md` → "Try it" and "Error drill". The fault panel makes eve
   - After 12 drop-after-3 requests and six 503s, `StreamDropRateHigh` and `UpstreamErrorRateHigh` went pending, then firing after the rules' 2m `for`.
 - **Not exercised:** `pnpm dev` (the BFF dev-mode run was smoke-tested); the real API (no key used).
 
-### Re-verification after the final review fixes (running stack, rebuilt)
+### Re-verification after the BFF refactor (2026-11-27, running stack, app rebuilt)
+
+- BFF `pytest`: 188 passed. Web `vitest`: 113 passed (13 files); `tsc --noEmit` and `vite build` clean. `promtool test rules`: SUCCESS.
+- `scripts/check-stream.sh`: first SSE event at 0.015s, `[DONE]` at 2.10s.
+- One drop-after-3 request with a fixed request ID greps to exactly three lines: the nginx access line, `chat.stream_end` (`outcome=upstream_dropped`, `injected=true`, `chunks=3`), then `http.request`. No duplicate uvicorn access line.
+- Zero matches in the `web` and `app` logs for `psk-`, `Authorization`, `Bearer` or a canary prompt string.
+- Two simulated 401s return 502 each; `UpstreamUnauthorized` is firing within about 12 seconds.
+
+### Re-verification after the final review fixes (2026-11-26, running stack, rebuilt)
 
 - BFF `pytest`: 115 passed. Web `vitest`: 113 passed; `tsc --noEmit` and `vite build` clean. `promtool test rules ops/prometheus/rules.test.yml`: SUCCESS.
 - `scripts/check-stream.sh`: first SSE event at 0.22s, `[DONE]` at 2.31s.
@@ -112,12 +129,15 @@ Start with `README.md` → "Try it" and "Error drill". The fault panel makes eve
 
 ### Did not pass, or known gaps
 
-- **Access logs show HTTP 200 for streams that dropped mid-way.** Use `chat.stream_end.outcome` for stream health.
+- **Access logs show HTTP 200 for streams that dropped mid-way**, and for a stream whose client left while the headers were being sent. Use `chat.stream_end.outcome` for stream health.
 - **Smaller gaps:**
   - No React error boundary.
   - Faults reset on page reload.
   - `METRICS_PORT=""` crashes the BFF at startup (`0` disables metrics).
-  - A failed catalog refresh is retried on every chat request (no negative cache).
+  - A failed catalog refresh is retried on every chat request (no negative cache), and there is no refresh lock, so concurrent cold-start chats each fetch the model list.
+  - A full upstream connection pool surfaces as `upstream_unreachable`, which hides that the limit is ours.
+  - Log lines from libraries (uvicorn server errors, httpx) carry `request_id: null`; only `log_event` lines carry the ID.
+  - The dashboard's six panels stack in one column without titles (Prometheus's query page).
   - The BFF's SSE parser buffer is unbounded.
   - Containers run as root.
   - Cross-tab merge has no tombstones: a chat deleted in one tab can come back from another open tab. Draft and parameter edits do not bump `updatedAt`, so other open tabs keep their own copy of those fields.

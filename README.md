@@ -139,8 +139,10 @@ real API is unaffected.
 ## Layout
 
 ```
-web/              React + TS SPA (Vite build), nginx.conf, Dockerfile
-bff/              FastAPI BFF: routes, upstream client, error envelope, obs/ (logs, metrics, middleware, dashboard link); tests/
+web/              React + TS SPA (Vite build): src/, tests/ (mirrors src/), nginx.conf, Dockerfile
+bff/              FastAPI BFF: routes/ (HTTP only), chat/ (ChatService, RelayStream), parasail/ (client,
+                  catalog, error + SSE mapping), obs/ (logs, request ID, metrics, middleware,
+                  dashboard link), errors.py (ApiError, ErrorType); tests/
 ops/prometheus/   prometheus.yml, rules.yml (recording + alert rules), rules.test.yml (promtool)
 mock/             vendored mock (one change, above)
 scripts/          check-stream.sh
