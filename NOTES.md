@@ -9,12 +9,7 @@ from the final `usage` chunk).
 
 ## Total time spent
 
-~2.5–3 hours (estimate). `TODO(candidate): confirm total time`
-
-From git: design spec committed 2026-11-26 17:06 EST, last feature commit
-18:50 EST, and docs plus clean-clone verification after that. The
-brainstorming and planning conversation before 17:06 is not in git and is not
-counted above.
+~2 h of build time from the first commit (17:06) to verification (~19:00 EST), plus the brainstorming/planning conversation before it — `TODO(candidate): confirm total time`
 
 ## Production-shape extension I built
 
@@ -27,8 +22,8 @@ counted above.
 
 ## Production concerns I'd tackle next
 
-- **Resilience (retry/backoff) first.** Today 429/5xx show a manual Retry. Next is pre-first-byte retry in the BFF with jittered backoff honoring `Retry-After`, a retry budget, and a visible "retrying" state. It is the failure users will hit most often on a rate-limited real key, and it is contained to the BFF.
-- **Real user auth second.** The BFF is unauthenticated: anyone who can reach it spends the server's key. That makes it the biggest risk, but it is a gate on public deployment rather than a local-use problem, and it needs product decisions first (whose identity, which provider). OTel traces come after both; with this few hops, request IDs already correlate.
+- **Resilience (retry/backoff) first:** the failure users hit most on a rate-limited key, and contained to the BFF. Today it is a manual Retry.
+- **Real user auth second:** the biggest risk (anyone reaching the BFF spends the key), but it gates public deployment and needs product decisions first. OTel traces after both. Details in `architecture-notes.md`.
 
 ## Stack
 
@@ -42,8 +37,6 @@ counted above.
 
 ## AI tools used
 
-`TODO(candidate): rewrite in your own words`
-
 Claude Code, used heavily.
 
 - **Design.** Claude Code drove the brainstorming, which produced the design spec (`docs/superpowers/specs/`), and wrote the task-by-task implementation plan (`docs/superpowers/plans/`). The stack, the extension and the scope were my decisions: React + TS, a Python BFF, nginx in front, Prometheus with alert rules, the Prometheus UI instead of Grafana, and the minimal-tech rule.
@@ -54,6 +47,8 @@ Claude Code, used heavily.
   - auto-scroll fighting the user;
   - share links with no decompression size cap.
 - **Docs and verification.** This document and `architecture-notes.md` were drafted by Claude Code from the spec, the code and the review log. The clean-clone verification was also run by Claude Code.
+
+`TODO(candidate): rewrite in your own words`
 
 ## What I cut, and why
 
