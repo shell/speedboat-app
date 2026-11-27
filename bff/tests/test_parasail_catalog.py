@@ -13,17 +13,19 @@ def build(handler, clock=lambda: 0.0):
     return ModelCatalog(up, clock=clock)
 
 
-def test_knows_known_and_unknown():
-    cat = build(lambda r: httpx.Response(200, json={}))
-    cat.update([MODEL_70B])
+@pytest.mark.anyio
+async def test_knows_known_and_unknown():
+    cat = build(lambda r: httpx.Response(200, json={"data": [MODEL_70B]}))
+    await cat.refresh()
     assert cat.knows(MID) is True
     assert cat.knows("x") is False
     assert cat.pricing_for(MID) == Pricing(0.4, 0.8)
 
 
-def test_pricing_missing_is_none():
-    cat = build(lambda r: httpx.Response(200, json={}))
-    cat.update([{"id": "m1"}])
+@pytest.mark.anyio
+async def test_pricing_missing_is_none():
+    cat = build(lambda r: httpx.Response(200, json={"data": [{"id": "m1"}]}))
+    await cat.refresh()
     assert cat.knows("m1") is True
     assert cat.pricing_for("m1") is None
 
@@ -65,14 +67,16 @@ async def test_refresh_failure_keeps_running():
     assert cat.knows(MID) is False
 
 
-def test_malformed_pricing_is_skipped():
-    cat = build(lambda r: httpx.Response(200, json={}))
-    cat.update([
+@pytest.mark.anyio
+async def test_malformed_pricing_is_skipped():
+    models = [
         {"id": "bad1", "pricing": {"input_per_mtok_usd": "abc"}},
         {"id": "bad2", "pricing": "free"},
         {"no_id": True},
         MODEL_70B,
-    ])
+    ]
+    cat = build(lambda r: httpx.Response(200, json={"data": models}))
+    await cat.refresh()
     assert cat.knows("bad1") is True and cat.pricing_for("bad1") is None
     assert cat.pricing_for("bad2") is None
     assert cat.pricing_for(MID) == Pricing(0.4, 0.8)
@@ -86,6 +90,28 @@ def test_malformed_pricing_is_skipped():
 ])
 async def test_refresh_with_unexpected_body_never_raises(response, caplog):
     cat = build(lambda r: response)
+    with caplog.at_level("WARNING", logger="bff"):
+        await cat.ensure_loaded()
+    assert cat.knows(MID) is False
+    assert any(r.getMessage() == "catalog.refresh_failed" for r in caplog.records)
+
+
+@pytest.mark.anyio
+async def test_refresh_returns_body_unchanged_and_loads_catalog():
+    body = {"object": "list", "data": [MODEL_70B], "extra": 1}
+    cat = build(lambda r: httpx.Response(200, json=body))
+    assert await cat.refresh() == body
+    assert cat.knows(MID) is True
+
+
+@pytest.mark.anyio
+async def test_refresh_propagates_429_but_ensure_loaded_swallows_it(caplog):
+    from app.errors import ApiError
+
+    cat = build(lambda r: httpx.Response(429, text="slow down"))
+    with pytest.raises(ApiError) as ei:
+        await cat.refresh()
+    assert ei.value.type == "rate_limited"
     with caplog.at_level("WARNING", logger="bff"):
         await cat.ensure_loaded()
     assert cat.knows(MID) is False

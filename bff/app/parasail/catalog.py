@@ -45,7 +45,7 @@ class ModelCatalog:
         self._pricing: dict[str, Pricing | None] = {}
         self._loaded_at: float | None = None
 
-    def update(self, models: list[dict]) -> None:
+    def _ingest(self, models: list[dict]) -> None:
         catalog: dict[str, Pricing | None] = {}
         for m in models:
             if not (isinstance(m, dict) and isinstance(m.get("id"), str)):
@@ -57,12 +57,16 @@ class ModelCatalog:
             for model_id in catalog:
                 self._on_model(model_id)
 
+    async def refresh(self, *, simulate: int | None = None) -> dict:
+        body = await self._client.get_models(simulate=simulate)
+        self._ingest(body["data"])
+        return body
+
     async def ensure_loaded(self) -> None:
         if self._loaded_at is not None and self._clock() - self._loaded_at < self._ttl_s:
             return
         try:
-            body = await self._client.get_models()
-            self.update(body["data"])
+            await self.refresh()
         except ApiError as e:
             log_event("catalog.refresh_failed", logging.WARNING, error_type=e.type, code=e.status)
         except Exception as e:
