@@ -78,8 +78,10 @@ docker compose logs web app | grep <request-id>
 ```
 
 You get the nginx access line, the BFF `http.request` line and one
-`chat.stream_end` summary with the outcome. Repeat the drop-after-3 request
-about ten times and `StreamDropRateHigh` goes pending, then firing after 2m.
+`chat.stream_end` summary with the outcome. Send the drop-after-3 request
+three times and `StreamDropRateHigh` goes pending within a few seconds, then
+firing about 2 minutes later (the rule's `for: 2m`). A single simulated 401
+fires `UpstreamUnauthorized` within a few seconds.
 
 ## Develop
 
@@ -104,6 +106,10 @@ compose. In dev mode it serves `/metrics` on host port 9464.
 cd bff && .venv/bin/pytest -q
 cd web && pnpm test && pnpm typecheck
 ./scripts/check-stream.sh     # with the stack up: SSE reaches the browser unbuffered through nginx
+
+# alert rules (promtool from the pinned Prometheus image)
+docker run --rm -v "$PWD/ops/prometheus:/etc/prometheus" --entrypoint promtool \
+  prom/prometheus:v3.16.0 test rules /etc/prometheus/rules.test.yml
 ```
 
 ## Switch to the real Parasail API
@@ -135,7 +141,7 @@ real API is unaffected.
 ```
 web/              React + TS SPA (Vite build), nginx.conf, Dockerfile
 bff/              FastAPI BFF: routes, upstream client, error envelope, obs/ (logs, metrics, middleware); tests/
-ops/prometheus/   prometheus.yml, rules.yml (recording + alert rules)
+ops/prometheus/   prometheus.yml, rules.yml (recording + alert rules), rules.test.yml (promtool)
 mock/             vendored mock (one change, above)
 scripts/          check-stream.sh
 docs/superpowers/ design spec and implementation plan

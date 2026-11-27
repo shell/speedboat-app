@@ -99,14 +99,19 @@ Start with `README.md` → "Try it" and "Error drill". The fault panel makes eve
   - Zero matches for the mock key, `psk-`, `Authorization`, `Bearer` or any prompt text in the `web` and `app` logs.
 - **Prometheus:**
   - The `bff` target is up and all six dashboard panels render with data.
-  - After 12 drop-after-3 requests and six 503s, `StreamDropRateHigh` and `UpstreamErrorRateHigh` went pending, then firing about 2.5 minutes later.
+  - After 12 drop-after-3 requests and six 503s, `StreamDropRateHigh` and `UpstreamErrorRateHigh` went pending, then firing after the rules' 2m `for`.
 - **Not exercised:** `pnpm dev` (the BFF dev-mode run was smoke-tested); the real API (no key used).
+
+### Re-verification after the final review fixes (running stack, rebuilt)
+
+- BFF `pytest`: 115 passed. Web `vitest`: 113 passed; `tsc --noEmit` and `vite build` clean. `promtool test rules ops/prometheus/rules.test.yml`: SUCCESS.
+- `scripts/check-stream.sh`: first SSE event at 0.22s, `[DONE]` at 2.31s.
+- Two simulated 401s: `UpstreamUnauthorized` firing about 3 seconds later.
+- Three drop-after-3 requests: `StreamDropRateHigh` pending about 5 seconds later, firing about 2 minutes after that.
+- `top_p: 0` returns 400 `top_p: Input should be greater than 0`; a body over nginx's 1 MB limit gets nginx's HTML 413, which the web client maps to `request_too_large` (unit-tested; not clicked through in the UI).
 
 ### Did not pass, or known gaps
 
-- **`UpstreamUnauthorized` did not fire after a single simulated 401.** `increase()` ignores the first sample of a new label set, so the first-ever 401 is invisible. The same applies to the first 429/5xx of each status in the error-ratio rule. Fix: pre-initialize the `upstream_requests_total` label sets at startup.
-- **The fault panel's 404 shows "Resource not found."**, not the model-not-found copy. The mock's simulated 404 uses the `{error}` envelope, while a real missing model uses `{detail:{error}}`, so the BFF maps it to the generic `not_found`, which has no friendly copy. A real unknown model maps correctly.
-- **`StreamDropRateHigh` also matches `outcome="upstream_error"`, which the BFF never emits.** Harmless, but dead.
 - **Access logs show HTTP 200 for streams that dropped mid-way.** Use `chat.stream_end.outcome` for stream health.
 - **Smaller gaps:**
   - No React error boundary.
@@ -115,6 +120,7 @@ Start with `README.md` → "Try it" and "Error drill". The fault panel makes eve
   - A failed catalog refresh is retried on every chat request (no negative cache).
   - The BFF's SSE parser buffer is unbounded.
   - Containers run as root.
+  - Cross-tab merge has no tombstones: a chat deleted in one tab can come back from another open tab. Draft and parameter edits do not bump `updatedAt`, so other open tabs keep their own copy of those fields.
 
 ### Divergences between the mock and the real API
 
