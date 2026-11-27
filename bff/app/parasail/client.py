@@ -3,7 +3,7 @@ import httpx
 from ..http_utils.constants import ACCEPT_HEADER, REQUEST_ID_HEADER, SSE_MEDIA_TYPE
 from ..http_utils.misc import bearer_auth
 from ..obs.metrics import Metrics
-from ..request_id import request_id_var
+from ..obs.request_id import request_id_var
 from .constants import CHAT_COMPLETIONS_PATH, MODELS_PATH, SIMULATE_QUERY_PARAM, STREAM_OPTIONS
 from .errors import normalize_upstream_error, transport_error, unexpected_models_body
 

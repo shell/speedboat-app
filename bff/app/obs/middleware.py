@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from ..errors import ApiError, error_body
 from ..http_utils.asgi import get_header, with_header
 from ..http_utils.constants import REQUEST_ID_HEADER
-from ..request_id import request_id_var, resolve_request_id
+from .request_id import request_id_var, resolve_request_id
 from .logging import log_event
 from .metrics import Metrics, route_label
 

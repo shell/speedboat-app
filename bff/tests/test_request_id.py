@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from app.request_id import resolve_request_id
+from app.obs.request_id import resolve_request_id
 
 
 def test_valid_id_kept():

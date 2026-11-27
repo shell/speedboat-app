@@ -2,7 +2,7 @@ import json
 import logging
 from datetime import datetime, timezone
 
-from ..request_id import request_id_var
+from .request_id import request_id_var
 
 _RESERVED = {"ts", "level", "event", "request_id"}
 

@@ -10,7 +10,7 @@ from app.chat_stream import StreamStats
 from app.obs.logging import JsonFormatter
 from app.obs.metrics import Metrics
 from app.obs.stream_telemetry import finish_stream
-from app.request_id import request_id_var
+from app.obs.request_id import request_id_var
 from conftest import MODEL_70B
 
 MODEL = MODEL_70B["id"]

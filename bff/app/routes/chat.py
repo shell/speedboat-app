@@ -11,7 +11,7 @@ from ..faults import parse_faults
 from ..http_utils.constants import SSE_HEADERS, SSE_MEDIA_TYPE
 from ..obs.logging import log_event
 from ..obs.stream_telemetry import finish_stream
-from ..request_id import request_id_var
+from ..obs.request_id import request_id_var
 
 router = APIRouter()
 

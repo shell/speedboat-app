@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .request_id import request_id_var
+from .obs.request_id import request_id_var
 
 
 class ApiError(Exception):
