@@ -6,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .http_utils.status import is_error_status
 from .request_id import request_id_var
 
 
@@ -91,7 +92,7 @@ def normalize_stream_error(error: dict) -> ApiError:
     code = error.get("code")
     if isinstance(code, str) and code.isdigit():
         code = int(code)
-    status = code if isinstance(code, int) and not isinstance(code, bool) and 400 <= code <= 599 else 500
+    status = code if is_error_status(code) else 500
     return normalize_upstream_error(status, json.dumps({"error": error}).encode())
 
 

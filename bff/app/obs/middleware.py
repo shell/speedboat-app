@@ -4,6 +4,7 @@ import time
 from fastapi.responses import JSONResponse
 
 from ..errors import ApiError, error_body
+from ..http_utils.asgi import get_header, with_header
 from ..http_utils.constants import REQUEST_ID_HEADER
 from ..request_id import request_id_var, resolve_request_id
 from .logging import log_event
@@ -22,8 +23,7 @@ class ObservabilityMiddleware:
             await self.app(scope, receive, send)
             return
 
-        raw = dict(scope["headers"]).get(REQUEST_ID_HEADER.lower().encode())
-        rid = resolve_request_id(raw.decode("latin-1") if raw else None)
+        rid = resolve_request_id(get_header(scope, REQUEST_ID_HEADER))
         # Not reset afterwards: each request runs in its own task, so the id
         # cannot leak into other requests.
         request_id_var.set(rid)
@@ -36,8 +36,7 @@ class ObservabilityMiddleware:
             if message["type"] == "http.response.start":
                 status = message["status"]
                 response_started = True
-                message = {**message, "headers": [*message.get("headers", []),
-                                                  (REQUEST_ID_HEADER.lower().encode(), rid.encode())]}
+                message = with_header(message, REQUEST_ID_HEADER, rid)
             await send(message)
 
         try:

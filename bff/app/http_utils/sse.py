@@ -1,3 +1,8 @@
+"""Server-Sent Events (text/event-stream) parsing and encoding."""
+
+from .constants import SSE_DATA_PREFIX
+
+
 class SseParser:
     """Incremental parser for a text/event-stream body.
 
@@ -15,10 +20,15 @@ class SseParser:
         out = []
         for event in events:
             data = [
-                line[5:].removeprefix(b" ")
+                line[len(SSE_DATA_PREFIX):].removeprefix(b" ")
                 for line in event.split(b"\n")
-                if line.startswith(b"data:")
+                if line.startswith(SSE_DATA_PREFIX)
             ]
             if data:
                 out.append(b"\n".join(data).decode("utf-8", errors="replace"))
         return out
+
+
+def encode_data_event(payload: str) -> bytes:
+    """Encode `payload` as one SSE event: a `data:` line per payload line, then a blank line."""
+    return b"".join(SSE_DATA_PREFIX + b" " + line.encode() + b"\n" for line in payload.split("\n")) + b"\n"

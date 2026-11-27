@@ -5,7 +5,8 @@ from .errors import ApiError, normalize_upstream_error, transport_error
 
 def _unexpected_models_body() -> ApiError:
     return ApiError("upstream_unavailable", 502, "Upstream returned an unexpected models response.", True)
-from .http_utils.constants import REQUEST_ID_HEADER, SSE_MEDIA_TYPE
+from .http_utils.auth import bearer_auth
+from .http_utils.constants import ACCEPT_HEADER, REQUEST_ID_HEADER, SSE_MEDIA_TYPE
 from .obs.metrics import Metrics
 from .request_id import request_id_var
 
@@ -17,7 +18,7 @@ class UpstreamClient:
         self._metrics = metrics
 
     def _headers(self) -> dict[str, str]:
-        headers = {"Authorization": f"Bearer {self._api_key}"}
+        headers = bearer_auth(self._api_key)
         rid = request_id_var.get()
         if rid:
             headers[REQUEST_ID_HEADER] = rid
@@ -57,7 +58,7 @@ class UpstreamClient:
             "POST",
             "/v1/chat/completions",
             json=body,
-            headers={**self._headers(), "Accept": SSE_MEDIA_TYPE},
+            headers={**self._headers(), ACCEPT_HEADER: SSE_MEDIA_TYPE},
             params=self._params(simulate),
         )
         try:

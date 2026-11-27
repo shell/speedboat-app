@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .http_utils.constants import DROP_AFTER_HEADER, SIMULATE_HEADER
+from .http_utils.status import is_error_status
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,6 @@ def parse_faults(headers: Mapping[str, str], enabled: bool) -> Faults:
     simulate = _int(headers.get(SIMULATE_HEADER))
     drop_after = _int(headers.get(DROP_AFTER_HEADER))
     return Faults(
-        simulate if simulate is not None and 400 <= simulate <= 599 else None,
+        simulate if is_error_status(simulate) else None,
         drop_after if drop_after is not None and drop_after >= 0 else None,
     )

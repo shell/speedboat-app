@@ -8,9 +8,9 @@ import anyio
 import httpx
 
 from .errors import ApiError, error_body, normalize_stream_error
-from .sse import SseParser
+from .http_utils.sse import SseParser, encode_data_event
 
-DONE_FRAME = b"data: [DONE]\n\n"
+DONE_FRAME = encode_data_event("[DONE]")
 
 
 def _dropped_error() -> ApiError:
@@ -29,12 +29,8 @@ class StreamStats:
     injected: bool = False
 
 
-def _frame(payload: str) -> bytes:
-    return b"".join(b"data: " + line.encode() + b"\n" for line in payload.split("\n")) + b"\n"
-
-
 def sse_error_event(err: ApiError, request_id: str) -> bytes:
-    return b"data: " + json.dumps(error_body(err, request_id)).encode() + b"\n\n"
+    return encode_data_event(json.dumps(error_body(err, request_id)))
 
 
 def _observe(payload: str, stats: StreamStats, clock: Callable[[], float]) -> dict | None:
@@ -98,7 +94,7 @@ async def relay_stream(
                             final = True
                             yield sse_error_event(err, request_id)
                             return
-                        yield _frame(payload)
+                        yield encode_data_event(payload)
                         if drop_after is not None and stats.chunks >= drop_after:
                             stats.injected = True
                             break

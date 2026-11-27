@@ -1,4 +1,4 @@
-from app.sse import SseParser
+from app.http_utils.sse import SseParser
 
 
 def test_split_chunks():

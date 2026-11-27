@@ -2,7 +2,7 @@ import json
 
 import httpx
 
-from app.sse import SseParser
+from app.http_utils.sse import SseParser
 from conftest import MODEL_70B
 
 MODEL = MODEL_70B["id"]
