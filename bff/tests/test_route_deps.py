@@ -1,6 +1,7 @@
 import dataclasses
 
 import httpx
+import pytest
 from starlette.requests import Request
 
 from app.http_utils.constants import SIMULATE_HEADER
@@ -23,13 +24,15 @@ def test_overridden_settings_reach_config_route(make_client):
     assert body["dashboard_url"] is not None
 
 
-def test_get_faults_ignores_headers_when_disabled():
+@pytest.mark.anyio
+async def test_get_faults_ignores_headers_when_disabled():
     request = Request({"type": "http", "headers": [(SIMULATE_HEADER.lower().encode(), b"503")]})
-    faults = get_faults(request, dataclasses.replace(BASE_SETTINGS, faults_enabled=False))
+    faults = await get_faults(request, dataclasses.replace(BASE_SETTINGS, faults_enabled=False))
     assert faults.simulate is None and faults.drop_after is None
 
 
-def test_get_faults_reads_headers_when_enabled():
+@pytest.mark.anyio
+async def test_get_faults_reads_headers_when_enabled():
     request = Request({"type": "http", "headers": [(SIMULATE_HEADER.lower().encode(), b"503")]})
-    faults = get_faults(request, dataclasses.replace(BASE_SETTINGS, faults_enabled=True))
+    faults = await get_faults(request, dataclasses.replace(BASE_SETTINGS, faults_enabled=True))
     assert faults.simulate == 503

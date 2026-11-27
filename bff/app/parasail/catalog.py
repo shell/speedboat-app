@@ -58,11 +58,13 @@ class ModelCatalog:
                 self._on_model(model_id)
 
     async def refresh(self, *, simulate: int | None = None) -> dict:
+        """Fetch and ingest the model list; return the upstream body unchanged. Errors propagate (the models route needs the upstream status)."""
         body = await self._client.get_models(simulate=simulate)
         self._ingest(body["data"])
         return body
 
     async def ensure_loaded(self) -> None:
+        """TTL-gated refresh for the chat path; failures are logged as catalog.refresh_failed, never raised."""
         if self._loaded_at is not None and self._clock() - self._loaded_at < self._ttl_s:
             return
         try:

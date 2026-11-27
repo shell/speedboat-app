@@ -11,15 +11,15 @@ from ..parasail import ModelCatalog
 from ..settings import Settings
 
 
-def get_settings(request: Request) -> Settings:
+async def get_settings(request: Request) -> Settings:
     return request.app.state.settings
 
 
-def get_catalog(request: Request) -> ModelCatalog:
+async def get_catalog(request: Request) -> ModelCatalog:
     return request.app.state.catalog
 
 
-def get_chat(request: Request) -> ChatService:
+async def get_chat(request: Request) -> ChatService:
     return request.app.state.chat
 
 
@@ -28,11 +28,11 @@ CatalogDep = Annotated[ModelCatalog, Depends(get_catalog)]
 ChatDep = Annotated[ChatService, Depends(get_chat)]
 
 
-def get_faults(request: Request, settings: SettingsDep) -> Faults:
+async def get_faults(request: Request, settings: SettingsDep) -> Faults:
     return parse_faults(request.headers, settings.faults_enabled)
 
 
-def get_request_id() -> str | None:
+async def get_request_id() -> str | None:
     return request_id_var.get()
 
 
