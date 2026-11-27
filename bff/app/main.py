@@ -59,8 +59,6 @@ def create_app(
     configure_logging(settings.log_level)
     app = FastAPI(lifespan=lifespan)
     app.state.settings = settings
-    app.state.metrics = metrics
-    app.state.parasail = parasail
     app.state.catalog = catalog
     app.state.chat = chat
     install_error_handlers(app)

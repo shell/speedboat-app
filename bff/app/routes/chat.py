@@ -1,12 +1,11 @@
 from typing import Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..faults import parse_faults
 from ..http_utils.constants import SSE_HEADERS, SSE_MEDIA_TYPE
-from ..obs.request_id import request_id_var
+from .deps import ChatDep, FaultsDep, RequestIdDep
 
 router = APIRouter()
 
@@ -33,11 +32,8 @@ class ChatRequest(BaseModel):
 
 
 @router.post("/api/chat/completions")
-async def chat_completions(body: ChatRequest, request: Request):
-    faults = parse_faults(request.headers, request.app.state.settings.faults_enabled)
+async def chat_completions(body: ChatRequest, chat: ChatDep, faults: FaultsDep, request_id: RequestIdDep):
     # Started before the StreamingResponse so pre-stream errors become a JSON
     # envelope with the mapped status rather than a 200 SSE stream.
-    stream = await request.app.state.chat.start(
-        body.model_dump(exclude_none=True), faults=faults, request_id=request_id_var.get()
-    )
+    stream = await chat.start(body.model_dump(exclude_none=True), faults=faults, request_id=request_id)
     return StreamingResponse(stream, media_type=SSE_MEDIA_TYPE, headers=SSE_HEADERS)
