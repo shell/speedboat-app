@@ -1,3 +1,5 @@
+"""FastAPI/ASGI side of errors: ApiError and framework exceptions become the JSON error envelope."""
+
 import logging
 
 from fastapi import FastAPI, Request

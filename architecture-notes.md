@@ -41,7 +41,7 @@ browser ──X-Request-ID──▶ nginx (web :8080) ──/api──▶ app: F
 ## Error & resilience
 
 - **Where the retry boundary lives:** With the user, through a Retry button on retryable errors. There is no automatic retry yet. Retry is only safe before the first byte; after it, it double-spends.
-- **What happens when a stream drops mid-request:** The BFF opens upstream before responding, so pre-stream failures return a real HTTP status with `{error:{type, code, message, request_id, retryable}}`. After the first byte, a drop or upstream error frame becomes one final normalized SSE error event (`upstream_dropped`/`upstream_error`). The UI keeps the partial text, marked Incomplete. Stop aborts through nginx, and the BFF closes upstream and records `client_aborted`.
+- **What happens when a stream drops mid-request:** The BFF opens upstream before responding, so pre-stream failures return a real HTTP status with `{error:{type, code, message, request_id, retryable}}`. After the first byte, a drop or upstream error frame becomes one final normalized SSE error event (type `upstream_dropped` or the normalized upstream type such as `rate_limited`; the outcome is recorded as `upstream_dropped` or `upstream_error`). The UI keeps the partial text, marked Incomplete. Stop aborts through nginx, and the BFF closes upstream and records `client_aborted`.
 - **What happens when the mock returns 429 (you can simulate this):** The BFF returns 429 `rate_limited`, marked retryable. The UI shows the request ID and Retry. The mock sends no `Retry-After`.
 - **What I'd add for production that I didn't add here:** Pre-first-byte retry with jittered backoff, a circuit breaker, nginx `limit_req`, and a React error boundary.
 

@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +12,8 @@ from app.errors import ApiError, ErrorType, error_body
 from app.main import create_app
 from app.obs.request_id import request_id_var
 from app.settings import Settings
+
+BFF_DIR = Path(__file__).resolve().parent.parent
 
 
 def test_error_body_shape():
@@ -47,19 +50,28 @@ def test_validation_message_prefixes_field_path():
     assert validation_message([]) == "Invalid request."
 
 
-BFF_DIR = Path(__file__).resolve().parent.parent
-
 
 @pytest.mark.parametrize("module", ["app.errors", "app.parasail", "app.chat.stream"])
 def test_module_does_not_import_web_framework(module):
     code = (
         f"import sys, {module}; "
         "loaded = sorted({n.split('.')[0] for n in sys.modules} & {'fastapi', 'starlette', 'pydantic'}); "
-        "print(','.join(loaded))"
+        "print(','.join(loaded)); "
+        "print(','.join(sorted(n for n in sys.modules if n == 'app' or n.startswith('app.'))))"
     )
-    result = subprocess.run([sys.executable, "-c", code], cwd=BFF_DIR, capture_output=True, text=True)
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=BFF_DIR,
+        env={**os.environ, "PYTHONPATH": str(BFF_DIR)},
+        capture_output=True,
+        text=True,
+    )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == ""
+    frameworks, app_modules = result.stdout.splitlines()
+    assert frameworks == ""
+    if module == "app.errors":
+        # The error vocabulary must stay a leaf: no imports from any other app module.
+        assert app_modules == "app,app.errors"
 
 
 def test_error_type_vocabulary_is_the_public_contract():

@@ -19,8 +19,7 @@ app's `web/src/lib/errorCopy.ts` branches on). Pure internal refactor.
 - Never log or put prompt/response text, the API key or Authorization values in logs or metric labels.
 - Python 3.12, stdlib + existing deps only. No new deps.
 - Imports: stdlib, third-party, local groups, each sorted.
-- Commit messages: conventional style `refactor(bff): …`, ending with
-  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Do not push.
+- Commit messages: conventional style `refactor(bff): …`, each carrying the Co-Authored-By trailer its committing agent's harness assigns. Do not push.
 
 ---
 

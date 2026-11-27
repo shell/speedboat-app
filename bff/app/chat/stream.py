@@ -35,7 +35,7 @@ class StreamStats:
     chunks: int = 0
     usage: Usage | None = None
     outcome: StreamOutcome = StreamOutcome.UPSTREAM_DROPPED
-    error_type: str | None = None
+    error_type: ErrorType | None = None
     injected: bool = False
 
 
