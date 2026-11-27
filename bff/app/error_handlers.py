@@ -20,22 +20,24 @@ def validation_message(errors) -> str:
     return f"{'.'.join(loc)}: {msg}" if loc else msg
 
 
-def install_error_handlers(app: FastAPI) -> None:
-    def respond(err: ApiError) -> JSONResponse:
-        return JSONResponse(error_body(err, request_id_var.get()), status_code=err.status)
+def error_response(err: ApiError) -> JSONResponse:
+    """The one place an ApiError becomes an HTTP answer: envelope, status, request id."""
+    return JSONResponse(error_body(err, request_id_var.get()), status_code=err.status)
 
+
+def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def _api_error(request: Request, exc: ApiError):
-        return respond(exc)
+        return error_response(exc)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(request: Request, exc: StarletteHTTPException):
         kind = "not_found" if exc.status_code == 404 else "invalid_request"
-        return respond(ApiError(kind, exc.status_code, str(exc.detail), False))
+        return error_response(ApiError(kind, exc.status_code, str(exc.detail), False))
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError):
-        return respond(ApiError("invalid_request", 400, validation_message(exc.errors()), False))
+        return error_response(ApiError("invalid_request", 400, validation_message(exc.errors()), False))
 
 
 class ErrorBoundaryMiddleware:
@@ -69,4 +71,4 @@ class ErrorBoundaryMiddleware:
             if started:
                 raise
             err = ApiError("internal_error", 500, "Internal server error.", False)
-            await JSONResponse(error_body(err, request_id_var.get()), status_code=500)(scope, receive, send)
+            await error_response(err)(scope, receive, send)

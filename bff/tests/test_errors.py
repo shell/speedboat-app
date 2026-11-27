@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -5,15 +6,27 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.error_handlers import validation_message
+from app.error_handlers import error_response, validation_message
 from app.errors import ApiError, error_body
 from app.main import create_app
+from app.obs.request_id import request_id_var
 from app.settings import Settings
 
 
 def test_error_body_shape():
     body = error_body(ApiError("rate_limited", 429, "m", True), "rid12345")
     assert body == {"error": {"type": "rate_limited", "code": 429, "message": "m", "request_id": "rid12345", "retryable": True}}
+
+
+def test_error_response_carries_status_and_envelope():
+    err = ApiError("rate_limited", 429, "slow down", True)
+    token = request_id_var.set("rid-unit-1")
+    try:
+        response = error_response(err)
+    finally:
+        request_id_var.reset(token)
+    assert response.status_code == err.status
+    assert json.loads(response.body) == error_body(err, "rid-unit-1")
 
 
 def test_unknown_route_uses_envelope():
