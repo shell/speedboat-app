@@ -1,7 +1,7 @@
 import asyncio
 import json
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 from dataclasses import dataclass
 from enum import StrEnum
@@ -61,7 +61,7 @@ async def relay_stream(
     drop_after: int | None,
     on_finish: Callable[[StreamStats], None],
     clock: Callable[[], float] = time.monotonic,
-) -> AsyncIterator[bytes]:
+) -> AsyncGenerator[bytes, None]:
     """Re-emit upstream stream events as SSE frames; end with [DONE] or a single error event.
 
     `stats.outcome` stays "upstream_dropped" unless the upstream completes,
@@ -110,3 +110,54 @@ async def relay_stream(
         with anyio.CancelScope(shield=True):
             await stream.aclose()
         on_finish(stats)
+
+
+class RelayStream:
+    """The browser-facing SSE byte stream for one chat completion.
+
+    Iterate it to relay; always aclose() it. aclose() is idempotent and guarantees the upstream
+    stream is closed and on_finish runs exactly once — also when iteration never started."""
+
+    def __init__(
+        self,
+        stream: ChatStream,
+        stats: StreamStats,
+        *,
+        request_id: str,
+        drop_after: int | None,
+        on_finish: Callable[[StreamStats], None],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._stream = stream
+        self._stats = stats
+        self._on_finish = on_finish
+        self._gen = relay_stream(
+            stream, stats, request_id=request_id, drop_after=drop_after, on_finish=on_finish, clock=clock
+        )
+        self._started = False
+        self._closed = False
+
+    def __aiter__(self) -> "RelayStream":
+        return self
+
+    async def __anext__(self) -> bytes:
+        # From here on the generator's own finally owns cleanup.
+        self._started = True
+        return await self._gen.__anext__()
+
+    async def aclose(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self._started:
+            await self._gen.aclose()  # runs the generator's finally; a no-op if it already finished
+            return
+        # Never started: closing an unstarted generator skips its finally, so clean up here.
+        # Nothing before on_finish may be interrupted by a cancellation of the caller.
+        self._stats.outcome = StreamOutcome.CLIENT_ABORTED
+        try:
+            with anyio.CancelScope(shield=True):
+                await self._stream.aclose()
+        finally:
+            self._on_finish(self._stats)
+        await self._gen.aclose()  # mark it closed so a late __anext__ ends instead of relaying

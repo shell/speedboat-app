@@ -1,13 +1,17 @@
+import anyio
 import httpx
 import pytest
 from prometheus_client import CollectorRegistry
+from starlette.requests import ClientDisconnect
 
 import app.chat.service as service_mod
 from app.chat.service import ChatService
 from app.errors import ApiError
 from app.faults import Faults
+from app.http_utils.constants import SSE_MEDIA_TYPE
 from app.obs.metrics import Metrics
 from app.parasail import ModelCatalog, ParasailClient
+from app.routes.streaming import ClosingStreamingResponse
 from conftest import MODEL_70B
 
 MODEL = MODEL_70B["id"]
@@ -130,3 +134,52 @@ async def test_client_abort_returns_gauge_to_zero_and_logs_client_aborted(caplog
     assert reg.get_sample_value("llm_active_streams") == 0
     record = next(r for r in caplog.records if r.getMessage() == "chat.stream_end")
     assert record.fields["outcome"] == "client_aborted"
+
+
+@pytest.mark.anyio
+async def test_stream_that_never_starts_releases_gauge_and_logs_client_aborted(caplog):
+    # ASGI >= 2.4: a failing send() surfaces as OSError on http.response.start, before the body
+    # iterator is ever advanced. Cleanup must still close upstream and release the gauge.
+    service, reg, http, _ = make_service(ok_response())
+    scope = {"type": "http", "asgi": {"spec_version": "2.4"}, "method": "POST", "path": "/"}
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            raise OSError("client gone")
+
+    async with http:
+        with caplog.at_level("INFO", logger="bff"):
+            stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
+            assert reg.get_sample_value("llm_active_streams") == 1
+            response = ClosingStreamingResponse(stream, media_type=SSE_MEDIA_TYPE)
+            with pytest.raises((ClientDisconnect, OSError)):
+                await response(scope, receive, send)
+    assert reg.get_sample_value("llm_active_streams") == 0
+    ends = [r for r in caplog.records if r.getMessage() == "chat.stream_end"]
+    assert len(ends) == 1 and ends[0].fields["outcome"] == "client_aborted"
+
+
+@pytest.mark.anyio
+async def test_disconnect_before_first_frame_on_older_asgi_releases_gauge(caplog):
+    # ASGI < 2.4: Starlette races the body against receive(); the disconnect cancels the body task
+    # while it is still stuck sending http.response.start, so the stream is never advanced.
+    service, reg, http, _ = make_service(ok_response())
+    scope = {"type": "http", "asgi": {"spec_version": "2.3"}, "method": "POST", "path": "/"}
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            await anyio.sleep_forever()
+
+    async with http:
+        with caplog.at_level("INFO", logger="bff"):
+            stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
+            await ClosingStreamingResponse(stream, media_type=SSE_MEDIA_TYPE)(scope, receive, send)
+    assert reg.get_sample_value("llm_active_streams") == 0
+    ends = [r for r in caplog.records if r.getMessage() == "chat.stream_end"]
+    assert len(ends) == 1 and ends[0].fields["outcome"] == "client_aborted"

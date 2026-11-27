@@ -1,12 +1,12 @@
 import logging
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 
 from ..faults import Faults
 from ..obs.logging import log_event
 from ..obs.metrics import Metrics
 from ..parasail import ModelCatalog, ParasailClient, Pricing
-from .stream import StreamStats, relay_stream
+from .stream import RelayStream, StreamStats
 from .telemetry import finish_stream, model_label
 
 
@@ -26,7 +26,7 @@ class ChatService:
         self._metrics = metrics
         self._clock = clock
 
-    async def start(self, payload: dict, *, faults: Faults, request_id: str) -> AsyncIterator[bytes]:
+    async def start(self, payload: dict, *, faults: Faults, request_id: str) -> RelayStream:
         """Open the upstream stream and return the browser-facing SSE byte stream.
 
         Raises ApiError before any byte is produced (catalog/upstream pre-stream failures), so the
@@ -40,7 +40,7 @@ class ChatService:
         pricing = self._catalog.pricing_for(model)
         stream = await self._parasail.open_chat_stream(payload, simulate=faults.simulate)
         self._metrics.llm_active_streams.inc()
-        return relay_stream(
+        return RelayStream(
             stream,
             stats,
             request_id=request_id,

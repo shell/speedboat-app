@@ -4,7 +4,7 @@ import anyio
 import httpx
 import pytest
 
-from app.chat.stream import StreamStats, relay_stream
+from app.chat.stream import RelayStream, StreamStats, relay_stream
 from app.http_utils.sse import SseParser
 from app.parasail import ChatStream, Usage
 
@@ -242,3 +242,77 @@ async def test_decoding_error_midstream_is_upstream_dropped():
     got = await collect(gen)
     assert json.loads(got[-1])["error"]["type"] == "upstream_dropped"
     assert stats.outcome == "upstream_dropped" and finished == [stats] and response.is_closed
+
+
+def relay(upstream, *, drop_after=None):
+    stats = StreamStats(model_label="m", started_at=0.0)
+    finished = []
+    stream = RelayStream(upstream, stats, request_id="rid12345", drop_after=drop_after, on_finish=finished.append)
+    return stream, stats, finished
+
+
+def five_then_done() -> httpx.Response:
+    async def agen():
+        for i in range(5):
+            yield frame(content(str(i)))
+        yield frame("[DONE]")
+
+    return httpx.Response(200, content=agen())
+
+
+@pytest.mark.anyio
+async def test_relay_never_iterated_aclose_closes_upstream_and_finishes_once():
+    response = five_then_done()
+    stream, stats, finished = relay(ChatStream(response))
+    await stream.aclose()
+    assert response.is_closed and stats.outcome == "client_aborted" and finished == [stats]
+    await stream.aclose()
+    assert finished == [stats]
+
+
+@pytest.mark.anyio
+async def test_relay_never_iterated_close_is_shielded_and_still_finishes():
+    hanging = HangingStream()
+    stream, stats, finished = relay(ChatStream(httpx.Response(200, stream=hanging)))
+    with anyio.CancelScope() as scope:
+        scope.cancel()
+        await stream.aclose()
+    assert hanging.released and stats.outcome == "client_aborted" and finished == [stats]
+
+
+@pytest.mark.anyio
+async def test_relay_iterated_to_done_then_aclose_finishes_once():
+    response = five_then_done()
+    stream, stats, finished = relay(ChatStream(response))
+    got = await collect(stream)
+    assert got[-1] == "[DONE]"
+    await stream.aclose()
+    await stream.aclose()
+    assert stats.outcome == "completed" and finished == [stats] and response.is_closed
+
+
+@pytest.mark.anyio
+async def test_relay_one_frame_then_aclose_is_client_aborted():
+    response = five_then_done()
+    stream, stats, finished = relay(ChatStream(response))
+    await stream.__anext__()
+    await stream.aclose()
+    await stream.aclose()
+    assert stats.outcome == "client_aborted" and finished == [stats] and response.is_closed
+
+
+@pytest.mark.anyio
+async def test_relay_cancelled_inside_anext_then_aclose_finishes_once():
+    hanging = HangingStream()
+    stream, stats, finished = relay(ChatStream(httpx.Response(200, stream=hanging)))
+
+    async def consume():
+        async for _ in stream:
+            pass
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(consume)
+        await hanging.blocked.wait()
+        tg.cancel_scope.cancel()
+    await stream.aclose()
+    assert stats.outcome == "client_aborted" and hanging.released and finished == [stats]
