@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from ..auth.identity import Identity, OrgKey
+from ..auth.sessions import SESSION_COOKIE, SessionStore
 from ..chat.service import ChatService
 from ..errors import ApiError, ErrorType
 from ..faults import Faults, parse_faults
@@ -42,16 +43,28 @@ FaultsDep = Annotated[Faults, Depends(get_faults)]
 RequestIdDep = Annotated[str | None, Depends(get_request_id)]
 
 
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
 async def get_identity(request: Request) -> Identity:
-    """The signed-in caller. Placeholder until sessions exist; the result is also stored on
-    request.state.identity so the access log can name the org and user."""
-    identity = _resolve_identity(request)
+    """The signed-in caller, from the `sb_session` cookie. Also stored on request.state.identity
+    so the access log can name the org and user.
+
+    Order: Origin check (mutating methods only; CSRF defence on top of SameSite) -> cookie -> resolve.
+    """
+    settings: Settings = request.app.state.settings
+    if request.method not in _SAFE_METHODS:
+        if request.headers.get("origin") != settings.app_public_url.rstrip("/"):
+            raise ApiError(ErrorType.FORBIDDEN, 403, "Cross-origin request rejected.", False)
+    raw = request.cookies.get(SESSION_COOKIE)
+    if not raw:
+        raise ApiError(ErrorType.UNAUTHENTICATED, 401, "Sign in required.", False)
+    sessions: SessionStore = request.app.state.sessions
+    identity = await sessions.resolve(raw)
+    if identity is None:
+        raise ApiError(ErrorType.UNAUTHENTICATED, 401, "Sign in required.", False)
     request.state.identity = identity
     return identity
-
-
-def _resolve_identity(request: Request) -> Identity:
-    raise ApiError(ErrorType.UNAUTHENTICATED, 401, "Sign in required.", False)
 
 
 IdentityDep = Annotated[Identity, Depends(get_identity)]

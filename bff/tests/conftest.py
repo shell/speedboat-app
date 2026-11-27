@@ -29,6 +29,7 @@ BASE_SETTINGS = Settings(
     prometheus_public_url=None,
     metrics_port=None,
     log_level="INFO",
+    app_public_url="http://testserver",
 )
 
 
