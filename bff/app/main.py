@@ -7,7 +7,7 @@ from prometheus_client import REGISTRY, CollectorRegistry, start_http_server
 
 from .chat.service import ChatService
 from .chat.telemetry import init_outcome_series
-from .errors import ErrorBoundaryMiddleware, install_error_handlers
+from .error_handlers import ErrorBoundaryMiddleware, install_error_handlers
 from .obs.logging import configure_logging
 from .obs.metrics import Metrics
 from .obs.middleware import ObservabilityMiddleware

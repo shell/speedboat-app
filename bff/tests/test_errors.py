@@ -1,7 +1,12 @@
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app.errors import ApiError, error_body, validation_message
+from app.error_handlers import validation_message
+from app.errors import ApiError, error_body
 from app.main import create_app
 from app.settings import Settings
 
@@ -27,3 +32,18 @@ def test_validation_message_prefixes_field_path():
     )
     assert validation_message([{"loc": ("body",), "msg": "Field required"}]) == "Field required"
     assert validation_message([]) == "Invalid request."
+
+
+BFF_DIR = Path(__file__).resolve().parent.parent
+
+
+@pytest.mark.parametrize("module", ["app.errors", "app.parasail", "app.chat.stream"])
+def test_module_does_not_import_web_framework(module):
+    code = (
+        f"import sys, {module}; "
+        "loaded = sorted({n.split('.')[0] for n in sys.modules} & {'fastapi', 'starlette', 'pydantic'}); "
+        "print(','.join(loaded))"
+    )
+    result = subprocess.run([sys.executable, "-c", code], cwd=BFF_DIR, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == ""
