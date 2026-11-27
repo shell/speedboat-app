@@ -96,30 +96,6 @@ export function loadState(raw: string | null, init: { newId: () => string; now: 
   return (raw === null ? null : parsePersisted(raw)) ?? fresh(init);
 }
 
-const isStreaming = (c: Chat) => c.turns.some((t) => t.variants.some((v) => v.status === "streaming"));
-
-/**
- * Fold another tab's persisted state into this tab's: union by chat id, the newer
- * `updatedAt` wins (ties keep ours), a chat streaming here is never replaced, and
- * this tab keeps its active chat. Returns `local` itself when nothing changes, so
- * a no-op merge neither re-renders nor re-writes storage (no tab ping-pong).
- */
-export function mergeStates(local: PlaygroundState, incoming: PlaygroundState): PlaygroundState {
-  const byId = new Map(incoming.chats.map((c) => [c.id, c]));
-  let changed = false;
-  const merged = local.chats.map((mine) => {
-    const theirs = byId.get(mine.id);
-    byId.delete(mine.id);
-    if (!theirs || isStreaming(mine) || theirs.updatedAt <= mine.updatedAt) return mine;
-    changed = true;
-    return theirs;
-  });
-  if (byId.size > 0) changed = true;
-  const chats = capChats([...byId.values(), ...merged]);
-  if (!changed || chats.length === 0) return local;
-  return { chats, activeChatId: pickActive(chats, local.activeChatId) };
-}
-
 export function safeWrite(storage: Pick<Storage, "setItem">, key: string, value: string): boolean {
   try {
     storage.setItem(key, value);

@@ -69,5 +69,4 @@ export type Action =
   | { type: "turn/setActive"; turnId: string; idx: number }
   | { type: "variant/delta"; variantId: string; text: string }
   | { type: "variant/meta"; variantId: string; meta: Partial<VariantMeta> }
-  | { type: "variant/finish"; variantId: string; status: "done" | "stopped" | "error"; error?: ApiErrorShape; now?: number }
-  | { type: "state/merge"; incoming: PlaygroundState };
+  | { type: "variant/finish"; variantId: string; status: "done" | "stopped" | "error"; error?: ApiErrorShape; now?: number };

@@ -113,7 +113,7 @@ Start with `README.md` → "Try it" and "Error drill". The fault panel makes eve
 
 ### Re-verification after the BFF refactor (2026-11-27, running stack, app rebuilt)
 
-- BFF `pytest`: 188 passed. Web `vitest`: 113 passed (13 files); `tsc --noEmit` and `vite build` clean. `promtool test rules`: SUCCESS.
+- BFF `pytest`: 188 passed. Web `vitest`: 105 passed (13 files; 113 before cross-tab merge was removed); `tsc --noEmit` and `vite build` clean. `promtool test rules`: SUCCESS.
 - `scripts/check-stream.sh`: first SSE event at 0.015s, `[DONE]` at 2.10s.
 - One drop-after-3 request with a fixed request ID greps to exactly three lines: the nginx access line, `chat.stream_end` (`outcome=upstream_dropped`, `injected=true`, `chunks=3`), then `http.request`. No duplicate uvicorn access line.
 - Zero matches in the `web` and `app` logs for `psk-`, `Authorization`, `Bearer` or a canary prompt string.
@@ -140,7 +140,7 @@ Start with `README.md` → "Try it" and "Error drill". The fault panel makes eve
   - The dashboard's six panels stack in one column without titles (Prometheus's query page).
   - The BFF's SSE parser buffer is unbounded.
   - Containers run as root.
-  - Cross-tab merge has no tombstones: a chat deleted in one tab can come back from another open tab. Draft and parameter edits do not bump `updatedAt`, so other open tabs keep their own copy of those fields.
+  - No cross-tab sync: with two tabs open, each writes its whole state and the last write wins, so chats sent in the other tab are lost. Built once (a `storage`-event merge by `updatedAt`) and removed to keep the frontend small; with server-side history it becomes the server's job.
 
 ### Divergences between the mock and the real API
 

@@ -1,5 +1,4 @@
 import type { SharePayload } from "../lib/share";
-import { mergeStates } from "./persist";
 import { DEFAULT_TITLE, newChat, type Action, type Chat, type PlaygroundState, type Turn, type Variant } from "./types";
 
 function mapChat(s: PlaygroundState, id: string | null, f: (c: Chat) => Chat): PlaygroundState {
@@ -144,12 +143,10 @@ export function reducer(state: PlaygroundState, action: Action): PlaygroundState
         error: action.status === "error" ? (action.error ?? null) : null,
       }));
       if (action.now === undefined) return next;
-      // A finished answer is a real update: bump updatedAt so other tabs' merges take it.
+      // A finished answer is a real update: bump updatedAt so the chat list sorts and dates by it.
       const now = action.now;
       const owns = (c: Chat) => c.turns.some((t) => t.variants.some((v) => v.id === action.variantId));
       return { ...next, chats: next.chats.map((c) => (owns(c) ? { ...c, updatedAt: now } : c)) };
     }
-    case "state/merge":
-      return mergeStates(state, action.incoming);
   }
 }

@@ -168,23 +168,8 @@ describe("chat/importShared", () => {
   });
 });
 
-describe("state/merge", () => {
-  test("merges another tab's chats and keeps the active chat", () => {
-    const s = base();
-    const other = { ...newChat("other", 50, "m2"), title: "From another tab" };
-    const next = reducer(s, { type: "state/merge", incoming: { chats: [other], activeChatId: "other" } });
-    expect(next.chats.map((c) => c.id).sort()).toEqual(["a", "other"]);
-    expect(next.activeChatId).toBe("a");
-  });
-
-  test("no-op merge returns the same state", () => {
-    const s = base();
-    expect(reducer(s, { type: "state/merge", incoming: { chats: [s.chats[0]], activeChatId: "a" } })).toBe(s);
-  });
-});
-
 describe("variant/finish timestamps", () => {
-  test("finish with now bumps the chat's updatedAt so other tabs pick it up", () => {
+  test("finish with now bumps the chat's updatedAt for the chat list", () => {
     let s = send(base());
     s = reducer(s, { type: "variant/finish", variantId: "v1", status: "done", now: 99 });
     expect(s.chats[0].updatedAt).toBe(99);

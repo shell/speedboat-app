@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { loadState, mergeStates, parsePersisted, safeWrite, serializeState } from "../../src/state/persist";
+import { loadState, parsePersisted, safeWrite, serializeState } from "../../src/state/persist";
 import { reducer } from "../../src/state/reducer";
 import { newChat, type Chat, type PlaygroundState } from "../../src/state/types";
 
@@ -95,58 +95,9 @@ describe("persist", () => {
   });
 });
 
-describe("mergeStates", () => {
+describe("parsePersisted", () => {
   const chat = (id: string, updatedAt: number, title = id): Chat => ({ ...newChat(id, 1), title, updatedAt });
   const st = (chats: Chat[], activeChatId: string | null): PlaygroundState => ({ chats, activeChatId });
-  const streaming = (id: string, updatedAt: number): Chat => {
-    const s = reducer(st([chat(id, 1)], id), {
-      type: "turn/send", turnId: "t", variantId: "v", user: "hi", requestId: "r", promptTokensEstimate: 1, now: updatedAt,
-    });
-    return s.chats[0];
-  };
-
-  test("newer updatedAt wins; ties keep the local copy", () => {
-    const local = st([chat("a", 5, "local-a"), chat("b", 5, "local-b")], "a");
-    const incoming = st([chat("a", 9, "remote-a"), chat("b", 5, "remote-b")], "b");
-    const m = mergeStates(local, incoming);
-    expect(m.chats.find((c) => c.id === "a")!.title).toBe("remote-a");
-    expect(m.chats.find((c) => c.id === "b")!.title).toBe("local-b");
-  });
-
-  test("older incoming copy does not replace local", () => {
-    const local = st([chat("a", 9, "local-a")], "a");
-    expect(mergeStates(local, st([chat("a", 2, "remote-a")], "a"))).toBe(local);
-  });
-
-  test("a chat streaming in this tab is never replaced", () => {
-    const s = streaming("a", 5);
-    const local = st([s], "a");
-    const m = mergeStates(local, st([chat("a", 99, "remote-a")], "a"));
-    expect(m).toBe(local);
-    expect(m.chats[0].turns[0].variants[0].status).toBe("streaming");
-  });
-
-  test("union of chats keeps this tab's activeChatId", () => {
-    const local = st([chat("a", 5)], "a");
-    const m = mergeStates(local, st([chat("shared", 7), chat("b", 6)], "shared"));
-    expect(m.chats.map((c) => c.id).sort()).toEqual(["a", "b", "shared"]);
-    expect(m.activeChatId).toBe("a");
-  });
-
-  test("unchanged merge returns the same state object (no re-write)", () => {
-    const local = st([chat("a", 5), chat("b", 6)], "a");
-    expect(mergeStates(local, st([chat("a", 5), chat("b", 6)], "b"))).toBe(local);
-  });
-
-  test("cap is still applied after the merge", () => {
-    const local = st(Array.from({ length: 30 }, (_, i) => chat(`l${i}`, 100 + i)), "l29");
-    const incoming = st(Array.from({ length: 30 }, (_, i) => chat(`r${i}`, i)), "r0");
-    const m = mergeStates(local, incoming);
-    expect(m.chats).toHaveLength(50);
-    expect(m.chats.map((c) => c.id)).not.toContain("r9");
-    expect(m.chats.map((c) => c.id)).toContain("r10");
-    expect(m.activeChatId).toBe("l29");
-  });
 
   test("parsePersisted returns null for garbage and empty state", () => {
     expect(parsePersisted("{bad")).toBeNull();

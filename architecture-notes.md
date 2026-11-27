@@ -45,7 +45,7 @@ Dependencies point one way: `routes → chat → parasail → errors`, with `obs
 ## Data model
 
 - **Tenancy model (org → user → resource):** None today. Next: `org → user → chat → turn → variant`, with `org_id` on every row and cost rolled up from `chat.stream_end`.
-- **What lives in the browser vs the server:** Browser: `{version: 1, state: {chats, activeChatId}}` in one `localStorage` key, capped at 50 chats, debounced writes; other tabs' writes are merged by `updatedAt`. Each variant snapshots its `model`, `params` and `systemPrompt`, so Compare can say what changed. Share links carry the chat in the URL fragment, so prompts never reach server logs. Server: only the model catalog.
+- **What lives in the browser vs the server:** Browser: `{version: 1, state: {chats, activeChatId}}` in one `localStorage` key, capped at 50 chats, debounced writes, flushed on `pagehide`. One tab at a time: with two open, the last write wins. Each variant snapshots its `model`, `params` and `systemPrompt`, so Compare can say what changed. Share links carry the chat in the URL fragment, so prompts never reach server logs. Server: only the model catalog.
 - **Migrations / schema-evolution story:** Deep validation on load drops corrupt chats; streaming variants load as stopped. A version mismatch resets state today; v2 needs a `migrate` step. Share payloads carry `v: 1`. The public error vocabulary is one `ErrorType` enum, pinned by a contract test, because `web/src/lib/errorCopy.ts` branches on it.
 
 ## State management
