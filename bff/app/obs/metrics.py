@@ -1,5 +1,8 @@
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
+UPSTREAM_ENDPOINTS = ("models", "chat")
+UPSTREAM_STATUSES = ("200", "401", "403", "404", "429", "500", "502", "503", "504", "error")
+
 KNOWN_ROUTES = {"/api/models", "/api/chat/completions", "/api/config", "/healthz"}
 
 
@@ -33,3 +36,8 @@ class Metrics:
         self.llm_tokens = Counter("llm_tokens_total", "Tokens", ["model", "kind"], registry=registry)
         self.llm_cost = Counter("llm_cost_usd_total", "Cost in USD", ["model"], registry=registry)
         self.llm_active_streams = Gauge("llm_active_streams", "Active streams", registry=registry)
+        # Pre-create the upstream status series at 0 so increase()/rate() see the
+        # first 401/429/5xx as a 0 -> 1 step instead of a series appearing at 1.
+        for endpoint in UPSTREAM_ENDPOINTS:
+            for status in UPSTREAM_STATUSES:
+                self.upstream_requests.labels(endpoint=endpoint, status=status)

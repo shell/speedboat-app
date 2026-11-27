@@ -91,3 +91,12 @@ def test_missing_done_emits_error_event(make_client):
     err = json.loads(got[-1])["error"]
     assert err["type"] == "upstream_dropped" and err["retryable"] is True
     assert err["request_id"] == r.headers["X-Request-ID"]
+
+
+def test_validation_message_names_the_field(make_client):
+    client, _ = make_client(upstream(httpx.Response(200, content=sse_body("[DONE]"))))
+    r = client.post("/api/chat/completions", json={**CHAT, "top_p": 0})
+    assert r.status_code == 400
+    assert r.json()["error"]["message"].startswith("top_p: ")
+    r = client.post("/api/chat/completions", json={**CHAT, "messages": [{"role": "bot", "content": "x"}]})
+    assert r.json()["error"]["message"].startswith("messages.0.role: ")

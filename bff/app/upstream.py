@@ -1,6 +1,10 @@
 import httpx
 
-from .errors import normalize_upstream_error, transport_error
+from .errors import ApiError, normalize_upstream_error, transport_error
+
+
+def _unexpected_models_body() -> ApiError:
+    return ApiError("upstream_unavailable", 502, "Upstream returned an unexpected models response.", True)
 from .obs.metrics import Metrics
 from .request_id import request_id_var
 
@@ -34,7 +38,13 @@ class UpstreamClient:
         self._count("models", str(resp.status_code))
         if not resp.is_success:
             raise normalize_upstream_error(resp.status_code, resp.content)
-        return resp.json()
+        try:
+            body = resp.json()
+        except ValueError:
+            raise _unexpected_models_body()
+        if not (isinstance(body, dict) and isinstance(body.get("data"), list)):
+            raise _unexpected_models_body()
+        return body
 
     async def open_chat_stream(self, body: dict, *, simulate: int | None = None) -> httpx.Response:
         """Open the upstream SSE stream; the caller owns (and must close) the response.

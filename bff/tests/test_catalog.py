@@ -66,3 +66,30 @@ async def test_refresh_failure_keeps_running():
     cat = build(lambda r: httpx.Response(503, text="down"))
     await cat.ensure_loaded()
     assert cat.label_for(MID) == "other"
+
+
+def test_malformed_pricing_is_skipped():
+    cat = build(lambda r: httpx.Response(200, json={}))
+    cat.update([
+        {"id": "bad1", "pricing": {"input_per_mtok_usd": "abc"}},
+        {"id": "bad2", "pricing": "free"},
+        {"no_id": True},
+        MODEL_70B,
+    ])
+    assert cat.label_for("bad1") == "bad1" and cat.pricing_for("bad1") is None
+    assert cat.pricing_for("bad2") is None
+    assert cat.pricing_for(MID) == Pricing(0.4, 0.8)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("response", [
+    httpx.Response(200, json={"object": "list"}),
+    httpx.Response(200, json={"data": "nope"}),
+    httpx.Response(200, text="<html>"),
+])
+async def test_refresh_with_unexpected_body_never_raises(response, caplog):
+    cat = build(lambda r: response)
+    with caplog.at_level("WARNING", logger="bff"):
+        await cat.ensure_loaded()
+    assert cat.label_for(MID) == "other"
+    assert any(r.getMessage() == "catalog.refresh_failed" for r in caplog.records)

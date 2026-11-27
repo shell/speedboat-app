@@ -136,3 +136,16 @@ def test_telemetry_failure_does_not_break_stream(make_client, caplog, monkeypatc
         r = client.post("/api/chat/completions", json=CHAT)
     assert r.status_code == 200 and "[DONE]" in r.text
     assert any(x.getMessage() == "chat.telemetry_failed" for x in caplog.records)
+
+
+def test_active_streams_decremented_even_if_metric_op_raises(m, reg, monkeypatch):
+    m.llm_active_streams.inc()
+
+    class Boom:
+        def labels(self, *a, **k):
+            raise RuntimeError("metric bug")
+
+    monkeypatch.setattr(m, "llm_stream_outcomes", Boom())
+    with pytest.raises(RuntimeError):
+        finish_stream(stats(), metrics=m, pricing=None, now=11.0)
+    assert reg.get_sample_value("llm_active_streams") == 0

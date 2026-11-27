@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import anyio
 import httpx
 
-from .errors import ApiError, error_body
+from .errors import ApiError, error_body, normalize_stream_error
 from .sse import SseParser
 
 DONE_FRAME = b"data: [DONE]\n\n"
@@ -37,23 +37,27 @@ def sse_error_event(err: ApiError, request_id: str) -> bytes:
     return b"data: " + json.dumps(error_body(err, request_id)).encode() + b"\n\n"
 
 
-def _observe(payload: str, stats: StreamStats, clock: Callable[[], float]) -> None:
+def _observe(payload: str, stats: StreamStats, clock: Callable[[], float]) -> dict | None:
+    """Update stats from one payload; return the upstream `error` object if it is an error event."""
     try:
         obj = json.loads(payload)
     except ValueError:
-        return
+        return None
     if not isinstance(obj, dict):
-        return
+        return None
+    if isinstance(obj.get("error"), dict):
+        return obj["error"]
     if isinstance(obj.get("usage"), dict):
         stats.usage = obj["usage"]
     choices = obj.get("choices")
     if not (isinstance(choices, list) and choices and isinstance(choices[0], dict)):
-        return
+        return None
     delta = choices[0].get("delta")
     if isinstance(delta, dict) and isinstance(delta.get("content"), str) and delta["content"]:
         if stats.first_token_at is None:
             stats.first_token_at = clock()
         stats.chunks += 1
+    return None
 
 
 async def relay_stream(
@@ -67,8 +71,9 @@ async def relay_stream(
 ) -> AsyncIterator[bytes]:
     """Re-emit upstream SSE payloads; end with [DONE] or a single error event.
 
-    `stats.outcome` stays "upstream_dropped" unless [DONE] arrives or the client
-    goes away. The upstream response is always closed and `on_finish` always
+    `stats.outcome` stays "upstream_dropped" unless [DONE] arrives, upstream
+    sends an in-stream error event ("upstream_error", relayed as our normalized
+    envelope, never raw), or the client goes away. The upstream response is always closed and `on_finish` always
     runs exactly once.
     """
     parser = SseParser()
@@ -85,14 +90,22 @@ async def relay_stream(
                             final = True
                             yield DONE_FRAME
                             return
-                        _observe(payload, stats, clock)
+                        upstream_err = _observe(payload, stats, clock)
+                        if upstream_err is not None:
+                            err = normalize_stream_error(upstream_err)
+                            stats.outcome = "upstream_error"
+                            stats.error_type = err.type
+                            final = True
+                            yield sse_error_event(err, request_id)
+                            return
                         yield _frame(payload)
                         if drop_after is not None and stats.chunks >= drop_after:
                             stats.injected = True
                             break
                     if stats.injected:
                         break
-        except httpx.TransportError:
+        except httpx.RequestError:
+            # TransportError, DecodingError, TooManyRedirects: the stream is gone.
             pass
         # Upstream ended without [DONE], failed mid-stream, or a drop was injected.
         err = _dropped_error()

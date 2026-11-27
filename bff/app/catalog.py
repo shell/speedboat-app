@@ -1,3 +1,4 @@
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -11,6 +12,16 @@ from .upstream import UpstreamClient
 class Pricing:
     input_per_mtok_usd: float
     output_per_mtok_usd: float
+
+
+def _parse_pricing(p) -> Pricing | None:
+    """Pricing is telemetry-only; a malformed block means "no cost", never an error."""
+    if not isinstance(p, dict):
+        return None
+    try:
+        return Pricing(float(p["input_per_mtok_usd"]), float(p["output_per_mtok_usd"]))
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 class ModelCatalog:
@@ -29,10 +40,9 @@ class ModelCatalog:
     def update(self, models: list[dict]) -> None:
         catalog: dict[str, Pricing | None] = {}
         for m in models:
-            p = m.get("pricing")
-            catalog[m["id"]] = (
-                Pricing(float(p["input_per_mtok_usd"]), float(p["output_per_mtok_usd"])) if p else None
-            )
+            if not (isinstance(m, dict) and isinstance(m.get("id"), str)):
+                continue
+            catalog[m["id"]] = _parse_pricing(m.get("pricing"))
         self._pricing = catalog
         self._loaded_at = self._clock()
 
@@ -43,7 +53,10 @@ class ModelCatalog:
             body = await self._upstream.get_models()
             self.update(body["data"])
         except ApiError as e:
-            log_event("catalog.refresh_failed", error_type=e.type, code=e.status)
+            log_event("catalog.refresh_failed", logging.WARNING, error_type=e.type, code=e.status)
+        except Exception as e:
+            # The catalog only feeds metric labels and cost; it must never break chat.
+            log_event("catalog.refresh_failed", logging.WARNING, error_type=type(e).__name__)
 
     def label_for(self, model: str) -> str:
         return model if model in self._pricing else "other"

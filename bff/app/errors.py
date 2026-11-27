@@ -76,6 +76,25 @@ def normalize_upstream_error(status: int, body: bytes) -> ApiError:
     return ApiError("invalid_request", 400, _message(parsed, body), False)
 
 
+def validation_message(errors) -> str:
+    """First validation error as "<field path>: <msg>", e.g. "top_p: Input should be greater than 0"."""
+    if not errors:
+        return "Invalid request."
+    first = errors[0]
+    msg = str(first.get("msg", "Invalid request."))
+    loc = [str(part) for part in first.get("loc", ()) if part != "body"]
+    return f"{'.'.join(loc)}: {msg}" if loc else msg
+
+
+def normalize_stream_error(error: dict) -> ApiError:
+    """Map an in-stream `{"error": {...}}` payload (vLLM/OpenAI style) to our envelope."""
+    code = error.get("code")
+    if isinstance(code, str) and code.isdigit():
+        code = int(code)
+    status = code if isinstance(code, int) and not isinstance(code, bool) and 400 <= code <= 599 else 500
+    return normalize_upstream_error(status, json.dumps({"error": error}).encode())
+
+
 def transport_error() -> ApiError:
     return ApiError("upstream_unreachable", 504, "Could not reach upstream.", True)
 
@@ -95,9 +114,7 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError):
-        errors = exc.errors()
-        msg = errors[0].get("msg", "Invalid request.") if errors else "Invalid request."
-        return respond(ApiError("invalid_request", 400, str(msg), False))
+        return respond(ApiError("invalid_request", 400, validation_message(exc.errors()), False))
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception):

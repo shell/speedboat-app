@@ -67,3 +67,27 @@ def test_upstream_metric_transport_error(make_client):
     client, registry = make_client(_boom)
     client.get("/api/models")
     assert registry.get_sample_value("upstream_requests_total", {"endpoint": "models", "status": "error"}) == 1
+
+
+def test_upstream_status_series_exist_at_zero_from_start(make_client):
+    _, registry = make_client(ok)
+    for endpoint in ("models", "chat"):
+        for status in ("200", "401", "403", "404", "429", "500", "502", "503", "504", "error"):
+            assert registry.get_sample_value(
+                "upstream_requests_total", {"endpoint": endpoint, "status": status}
+            ) == 0.0
+
+
+def test_models_body_without_data_list_is_502(make_client):
+    client, _ = make_client(lambda req: httpx.Response(200, json={"object": "list"}))
+    r = client.get("/api/models")
+    assert r.status_code == 502
+    err = r.json()["error"]
+    assert err["type"] == "upstream_unavailable" and err["retryable"] is True
+    assert err["request_id"] == r.headers["X-Request-ID"]
+
+
+def test_models_non_json_200_is_502(make_client):
+    client, _ = make_client(lambda req: httpx.Response(200, text="<html>"))
+    r = client.get("/api/models")
+    assert r.status_code == 502 and r.json()["error"]["type"] == "upstream_unavailable"

@@ -174,3 +174,62 @@ async def test_multiline_data_payload_reframed_per_line():
     gen, _, _ = run(upstream)
     chunks = [c async for c in gen]
     assert chunks[0] == b"data: line1\ndata: line2\n\n"
+
+
+@pytest.mark.anyio
+async def test_upstream_error_frame_is_normalized_and_stops():
+    async def agen():
+        yield frame(content("a"))
+        yield frame({"error": {"object": "error", "message": "engine overloaded", "type": "ServiceUnavailable", "code": 503}})
+        yield frame("[DONE]")
+
+    upstream = httpx.Response(200, content=agen())
+    gen, stats, finished = run(upstream)
+    got = await collect(gen)
+    assert len(got) == 2 and json.loads(got[0]) == content("a")
+    err = json.loads(got[1])["error"]
+    assert err["type"] == "upstream_unavailable" and err["code"] == 503
+    assert err["request_id"] == "rid12345" and err["retryable"] is True
+    assert set(err) == {"type", "code", "message", "request_id", "retryable"}
+    assert stats.outcome == "upstream_error" and stats.error_type == "upstream_unavailable"
+    assert finished == [stats] and upstream.is_closed
+
+
+@pytest.mark.anyio
+async def test_upstream_error_frame_with_client_error_code():
+    async def agen():
+        yield frame({"error": {"message": "context too long", "type": "BadRequestError", "code": 400}})
+
+    upstream = httpx.Response(200, content=agen())
+    gen, stats, finished = run(upstream)
+    got = await collect(gen)
+    err = json.loads(got[0])["error"]
+    assert len(got) == 1 and err["type"] == "invalid_request" and err["retryable"] is False
+    assert "context too long" in err["message"]
+    assert stats.outcome == "upstream_error" and stats.error_type == "invalid_request"
+
+
+@pytest.mark.anyio
+async def test_upstream_error_frame_without_code_is_upstream_unavailable():
+    async def agen():
+        yield frame({"error": {"message": "boom"}})
+
+    upstream = httpx.Response(200, content=agen())
+    gen, stats, _ = run(upstream)
+    got = await collect(gen)
+    err = json.loads(got[0])["error"]
+    assert err["type"] == "upstream_unavailable" and err["retryable"] is True
+    assert stats.outcome == "upstream_error"
+
+
+@pytest.mark.anyio
+async def test_decoding_error_midstream_is_upstream_dropped():
+    async def agen():
+        yield frame(content("a"))
+        raise httpx.DecodingError("bad gzip")
+
+    upstream = httpx.Response(200, content=agen())
+    gen, stats, finished = run(upstream)
+    got = await collect(gen)
+    assert json.loads(got[-1])["error"]["type"] == "upstream_dropped"
+    assert stats.outcome == "upstream_dropped" and finished == [stats] and upstream.is_closed

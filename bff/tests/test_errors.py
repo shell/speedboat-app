@@ -1,7 +1,14 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.errors import ApiError, error_body, normalize_upstream_error, transport_error
+from app.errors import (
+    ApiError,
+    error_body,
+    normalize_stream_error,
+    normalize_upstream_error,
+    transport_error,
+    validation_message,
+)
 from app.main import create_app
 from app.settings import Settings
 
@@ -50,3 +57,23 @@ def test_unknown_route_uses_envelope():
 def test_healthz():
     r = TestClient(create_app(Settings.from_env({}))).get("/healthz")
     assert r.json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize("error,type_,code", [
+    ({"code": 429, "message": "slow down"}, "rate_limited", 429),
+    ({"code": "503", "message": "x"}, "upstream_unavailable", 503),
+    ({"code": True, "message": "x"}, "upstream_unavailable", 502),
+    ({"code": 200, "message": "x"}, "upstream_unavailable", 502),
+    ({"code": 401, "message": "x"}, "upstream_unauthorized", 502),
+])
+def test_normalize_stream_error(error, type_, code):
+    e = normalize_stream_error(error)
+    assert (e.type, e.status) == (type_, code)
+
+
+def test_validation_message_prefixes_field_path():
+    assert validation_message([{"loc": ("body", "top_p"), "msg": "Input should be greater than 0"}]) == (
+        "top_p: Input should be greater than 0"
+    )
+    assert validation_message([{"loc": ("body",), "msg": "Field required"}]) == "Field required"
+    assert validation_message([]) == "Invalid request."
