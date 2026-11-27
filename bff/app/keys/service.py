@@ -56,13 +56,17 @@ class OrgKeyService:
 
     async def active(self, identity: Identity) -> KeyMeta | None:
         async with org_tx(self._pool, identity.org_id) as conn:
-            row = await conn.fetchrow(_META_SQL + "WHERE k.revoked_at IS NULL")
+            row = await conn.fetchrow(
+                _META_SQL + "WHERE k.org_id = $1 AND k.revoked_at IS NULL", identity.org_id
+            )
         return _meta(row) if row else None
 
     async def active_secret(self, identity: Identity) -> OrgKey | None:
         async with org_tx(self._pool, identity.org_id) as conn:
             row = await conn.fetchrow(
-                "SELECT id, org_id, ciphertext, nonce, kek_version FROM org_api_keys WHERE revoked_at IS NULL"
+                "SELECT id, org_id, ciphertext, nonce, kek_version FROM org_api_keys "
+                "WHERE org_id = $1 AND revoked_at IS NULL",
+                identity.org_id,
             )
         if row is None:
             return None
@@ -78,7 +82,8 @@ class OrgKeyService:
         prefix, last_four = split_secret(secret)
         async with org_tx(self._pool, identity.org_id) as conn:
             old_id = await conn.fetchval(
-                "UPDATE org_api_keys SET revoked_at = now() WHERE revoked_at IS NULL RETURNING id"
+                "UPDATE org_api_keys SET revoked_at = now() WHERE org_id = $1 AND revoked_at IS NULL RETURNING id",
+                identity.org_id,
             )
             await conn.execute(
                 "INSERT INTO org_api_keys (id, org_id, name, prefix, last_four, ciphertext, nonce, kek_version, created_by) "
@@ -93,7 +98,9 @@ class OrgKeyService:
                 sealed.kek_version,
                 identity.user_id,
             )
-            row = await conn.fetchrow(_META_SQL + "WHERE k.id = $1", key_id)
+            row = await conn.fetchrow(
+                _META_SQL + "WHERE k.org_id = $1 AND k.id = $2", identity.org_id, key_id
+            )
         if old_id is not None:
             self._catalogs.drop(old_id)
         return _meta(row)
@@ -101,7 +108,8 @@ class OrgKeyService:
     async def revoke(self, identity: Identity) -> None:
         async with org_tx(self._pool, identity.org_id) as conn:
             old_id = await conn.fetchval(
-                "UPDATE org_api_keys SET revoked_at = now() WHERE revoked_at IS NULL RETURNING id"
+                "UPDATE org_api_keys SET revoked_at = now() WHERE org_id = $1 AND revoked_at IS NULL RETURNING id",
+                identity.org_id,
             )
         if old_id is not None:
             self._catalogs.drop(old_id)

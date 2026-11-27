@@ -117,7 +117,7 @@ Mirrors the WorkOS endpoints the BFF uses (**phase 1 verifies exact shapes again
   2. **bob (Acme member)** → chat works; key panel read-only; `PUT /api/org/key` → 403 `forbidden`.
   3. **carol (Globex admin)** → empty model picker + `org_key_missing` notice with a link; she can't see Acme's key; adds a key → models load, chat works.
   4. With `DEV_IDP_ACCESS_TTL=30`, keep chatting past 30s → session refreshes silently (the session row's `revalidate_at` advances); revoke carol's refresh family in dev-idp → next revalidation → sign-in screen.
-  5. Simulated upstream 401 on a chat → `org_key_rejected`, and `OrgKeyRejected` goes pending as a ticket; simulated 403 → `model_not_available`.
+  5. Simulated upstream 401 on a chat → `org_key_rejected`, and `OrgKeyRejected` fires immediately (`for: 0m`) as a ticket; simulated 403 → `model_not_available`.
 - Logs: `grep` for `psk-`, `Bearer`, cookie values, refresh tokens → zero matches; `chat.stream_end` carries `org_id`/`user_id`/`key_id`.
 - `psql` as `app_user` with no `app.org_id` set → `SELECT * FROM org_api_keys` errors or returns nothing; ciphertext column is not the plaintext key.
 - If a WorkOS sandbox account is available: set the WorkOS block in `.env`, rerun steps 1–3 (not verifiable without an account; say so in NOTES).

@@ -30,7 +30,10 @@ def create_app() -> FastAPI:
     access_ttl = int(os.getenv("DEV_IDP_ACCESS_TTL", "300"))
     redirect_uris = {
         u.strip()
-        for u in os.getenv("DEV_IDP_REDIRECT_URIS", "http://localhost:8080/api/auth/callback").split(",")
+        for u in os.getenv(
+            "DEV_IDP_REDIRECT_URIS",
+            "http://localhost:8080/api/auth/callback,http://localhost:5173/api/auth/callback",
+        ).split(",")
         if u.strip()
     }
 

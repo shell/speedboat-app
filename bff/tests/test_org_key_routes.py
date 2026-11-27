@@ -188,3 +188,29 @@ def test_key_secret_never_logged(client_for, caplog):
     c.get("/api/models")
     text = "\n".join(r.getMessage() + repr(r.__dict__) for r in caplog.records)
     assert "SECRETPART" not in text and "LOGME" not in text
+
+
+def test_service_scopes_by_org_id_even_without_rls(db, owner_dsn):
+    """The BFF's own `org_id = $1` predicate holds when RLS does not apply (owner connection)."""
+    from app.keys.service import OrgKeyService
+    class _Catalogs:
+        def drop(self, key_id):
+            pass
+
+    async def go():
+        pool = await asyncpg.create_pool(owner_dsn, min_size=1, max_size=2)
+        try:
+            svc = OrgKeyService(pool, SecretCipher(DEV_KEY_ENCRYPTION_KEY), _Catalogs())
+            await svc.replace(ALICE, name="Acme", secret="psk-acme-secretaaaa")
+            assert await svc.active(CAROL) is None
+            assert await svc.active_secret(CAROL) is None
+            await svc.revoke(CAROL)  # must not touch Acme's key
+            secret = await svc.active_secret(ALICE)
+            assert secret is not None and secret.secret == "psk-acme-secretaaaa"
+            await svc.replace(CAROL, name="Globex", secret="psk-globex-secretbbbb")
+            assert (await svc.active_secret(ALICE)).secret == "psk-acme-secretaaaa"
+            assert (await svc.active_secret(CAROL)).secret == "psk-globex-secretbbbb"
+        finally:
+            await pool.close()
+
+    asyncio.run(go())

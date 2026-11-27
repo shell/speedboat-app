@@ -1,6 +1,7 @@
 import json
 
 import httpx
+import pytest
 
 from app.http_utils.sse import SseParser
 from conftest import MODEL_70B
@@ -72,10 +73,16 @@ def test_chat_uses_org_key(make_client):
     assert seen[0].headers["authorization"] == "Bearer psk-test-secret"
 
 
-def test_chat_requires_identity_and_key(make_client):
+def test_chat_requires_identity(make_client):
     client, _ = make_client(upstream(httpx.Response(200, content=sse_body("[DONE]"))), identity=None)
     assert client.post("/api/chat/completions", json=CHAT).status_code == 401
-    client, _ = make_client(upstream(httpx.Response(200, content=sse_body("[DONE]"))), key=None)
+
+
+@pytest.mark.db  # the real get_org_key queries Postgres
+def test_chat_without_org_key_is_409(make_client, migrated_db, app_dsn):
+    client, _ = make_client(
+        upstream(httpx.Response(200, content=sse_body("[DONE]"))), key=None, database_url=app_dsn
+    )
     assert client.post("/api/chat/completions", json=CHAT).status_code == 409
 
 

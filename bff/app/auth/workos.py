@@ -13,7 +13,10 @@ import httpx
 
 from ..settings import Settings
 
-IdpErrorKind = Literal["invalid_grant", "unavailable"]
+# invalid_grant: the code/refresh token is dead. org_selection_required: the user belongs to several
+# orgs and WorkOS wants one chosen (we do not support that). misconfigured: any other 4xx, i.e. our
+# client id/secret/URL is wrong. unavailable: outage, 5xx, bad payload.
+IdpErrorKind = Literal["invalid_grant", "org_selection_required", "misconfigured", "unavailable"]
 
 _TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
@@ -108,10 +111,16 @@ class WorkOSClient:
         except httpx.HTTPError as e:
             # The exception type is enough; its message could carry the request URL only, never the body.
             raise IdpError("unavailable", type(e).__name__) from None
-        if r.status_code == 400 and _error_code(r) == "invalid_grant":
-            raise IdpError("invalid_grant")
+        if r.status_code == 400:
+            code = _error_code(r)
+            if code == "invalid_grant":
+                raise IdpError("invalid_grant")
+            if code == "organization_selection_required":
+                raise IdpError("org_selection_required")
+        if 400 <= r.status_code < 500:
+            # 401 invalid_client and friends: our configuration is wrong, not the IdP down.
+            raise IdpError("misconfigured", f"HTTP {r.status_code}")
         if r.status_code != 200:
-            # 5xx, and also 401/other 4xx: misconfiguration on our side, sign-in cannot proceed.
             raise IdpError("unavailable", f"HTTP {r.status_code}")
         try:
             body = r.json()
@@ -127,4 +136,7 @@ def _error_code(r: httpx.Response) -> str | None:
         body = r.json()
     except ValueError:
         return None
-    return body.get("error") if isinstance(body, dict) else None
+    if not isinstance(body, dict):
+        return None
+    # WorkOS puts its error code in `code`; the OAuth-style `error` is accepted too (dev-idp uses it).
+    return body.get("code") or body.get("error")

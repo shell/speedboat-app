@@ -12,13 +12,18 @@ from ..auth.sessions import SESSION_COOKIE
 from ..auth.workos import IdpError
 from ..db.identity import upsert_identity
 from ..obs.logging import log_event
-from .deps import IdentityDep, PoolDep, SessionsDep, SettingsDep, VerifierDep, WorkOSDep
+from .deps import IdentityDep, check_origin, PoolDep, SessionsDep, SettingsDep, VerifierDep, WorkOSDep
 
 router = APIRouter(prefix="/api/auth")
 
 STATE_COOKIE = "sb_oauth_state"
 _STATE_TTL_S = 600
 _AUTH_PATH = "/api/auth"
+
+
+# IdpError.kind -> auth_error shown to the user. A misconfigured client is logged apart from an
+# outage (idp_kind) but looks the same to the user.
+_IDP_FAILURES = {"invalid_grant": "login_failed", "org_selection_required": "no_organization"}
 
 
 def _failure(reason: str) -> RedirectResponse:
@@ -78,10 +83,17 @@ async def callback(
                 email=auth.email,
                 role=claims.role,
             )
+        # A direct re-login must not leave the previous session row live.
+        await sessions.revoke(request.cookies.get(SESSION_COOKIE, ""))
         raw = await sessions.create(identity, claims, auth.refresh_token)
     except IdpError as e:
-        return _failure("login_failed" if e.kind == "invalid_grant" else "idp_unavailable")
-    except jwt.InvalidTokenError:
+        reason = _IDP_FAILURES.get(e.kind, "idp_unavailable")
+        log_event(
+            "auth.callback_failed", logging.WARNING, reason=reason, idp_kind=e.kind, error=type(e).__name__
+        )
+        return _failure(reason)
+    except jwt.InvalidTokenError as e:
+        log_event("auth.callback_failed", logging.WARNING, reason="login_failed", error=type(e).__name__)
         return _failure("login_failed")
     except Exception:
         log_event("auth.callback_failed", logging.ERROR, exc_info=True)
@@ -109,7 +121,9 @@ async def me(identity: IdentityDep):
 
 
 @router.post("/logout", status_code=204)
-async def logout(request: Request, _: IdentityDep, sessions: SessionsDep, settings: SettingsDep):
+async def logout(request: Request, sessions: SessionsDep, settings: SettingsDep):
+    # Origin only: no identity resolve, so a stale session or an IdP outage cannot block sign-out.
+    check_origin(request)
     await sessions.revoke(request.cookies.get(SESSION_COOKIE, ""))
     r = Response(status_code=204)
     r.delete_cookie(SESSION_COOKIE, path="/api", httponly=True, samesite="lax", secure=settings.cookie_secure)

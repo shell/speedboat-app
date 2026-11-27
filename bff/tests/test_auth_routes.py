@@ -1,3 +1,4 @@
+import logging
 import time
 from urllib.parse import parse_qs, urlparse
 
@@ -25,6 +26,7 @@ class FakeIdp:
         self.used: set[str] = set()
         self.down = False
         self.authenticate_calls = 0
+        self.authenticate_error: httpx.Response | None = None
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if self.down:
@@ -34,6 +36,8 @@ class FakeIdp:
             return httpx.Response(200, json=jwks())
         if path == "/user_management/authenticate":
             self.authenticate_calls += 1
+            if self.authenticate_error is not None:
+                return self.authenticate_error
             body = json.loads(request.content)
             code = body["code"]
             if code in self.used or code == "bad":
@@ -188,6 +192,44 @@ def test_callback_idp_down_redirects_idp_unavailable(client, idp):
     assert not c.cookies.get(SESSION_COOKIE)
 
 
+def test_callback_org_selection_required_redirects_no_organization(client, idp):
+    idp.authenticate_error = httpx.Response(
+        400, json={"code": "organization_selection_required", "message": "pick one"}
+    )
+    c = client()
+    assert _callback(c).headers["location"] == "/?auth_error=no_organization"
+    assert not c.cookies.get(SESSION_COOKIE)
+
+
+def test_callback_idp_misconfigured_is_idp_unavailable_and_logged(client, idp, caplog):
+    idp.authenticate_error = httpx.Response(401, json={"error": "invalid_client"})
+    c = client()
+    with caplog.at_level(logging.INFO):
+        assert _callback(c, code="SECRETCODE").headers["location"] == "/?auth_error=idp_unavailable"
+    rec = [r for r in caplog.records if r.getMessage() == "auth.callback_failed"]
+    assert len(rec) == 1
+    assert rec[0].fields["reason"] == "idp_unavailable"
+    assert rec[0].fields["idp_kind"] == "misconfigured"
+    assert rec[0].fields["error"] == "IdpError"
+    assert "SECRETCODE" not in repr(rec[0].__dict__)
+
+
+def test_callback_invalid_grant_is_logged(client, caplog):
+    c = client()
+    with caplog.at_level(logging.INFO):
+        assert _callback(c, code="bad").headers["location"] == "/?auth_error=login_failed"
+    reasons = [(r.fields["reason"], r.fields.get("idp_kind")) for r in caplog.records if r.getMessage() == "auth.callback_failed"]
+    assert reasons == [("login_failed", "invalid_grant")]
+
+
+def test_callback_reuses_login_revokes_previous_session(client, owner_dsn):
+    c = client()
+    _callback(c, code="one")
+    assert asyncio.run(_session_count(owner_dsn)) == 1
+    _callback(c, code="two")  # re-login with the old cookie still present
+    assert asyncio.run(_session_count(owner_dsn)) == 1
+
+
 def test_me_without_cookie_is_401_envelope(client):
     r = client().get("/api/auth/me")
     assert r.status_code == 401
@@ -211,6 +253,50 @@ def test_logout_revokes_then_me_is_401(client):
     assert not c.cookies.get(SESSION_COOKIE)
     c.cookies.set(SESSION_COOKIE, raw)  # replaying the old cookie must not work
     assert c.get("/api/auth/me").status_code == 401
+
+
+def test_logout_with_idp_down_still_revokes(client, idp, owner_dsn):
+    c = client()
+    _callback(c)
+    assert asyncio.run(_session_count(owner_dsn)) == 1
+    idp.down = True
+    r = c.post("/api/auth/logout")
+    assert r.status_code == 204
+    assert not c.cookies.get(SESSION_COOKIE)
+    assert asyncio.run(_session_count(owner_dsn)) == 0
+
+
+def test_logout_with_stale_session_needs_no_idp(client, idp, owner_dsn):
+    c = client()
+    _callback(c)
+
+    async def expire():
+        conn = await asyncpg.connect(owner_dsn)
+        try:
+            await conn.execute("UPDATE sessions SET revalidate_at = now() - interval '1 minute'")
+        finally:
+            await conn.close()
+
+    asyncio.run(expire())
+    idp.down = True
+    assert c.post("/api/auth/logout").status_code == 204
+    assert asyncio.run(_session_count(owner_dsn)) == 0
+
+
+def test_logout_without_cookie_is_204(client):
+    assert client().post("/api/auth/logout").status_code == 204
+
+
+@pytest.mark.parametrize("origin", [None, "http://evil.test"])
+def test_logout_requires_matching_origin(client, owner_dsn, origin):
+    c = client()
+    _callback(c)
+    headers = {"Origin": origin} if origin else {}
+    if not origin:
+        c.headers.pop("Origin", None)
+    r = c.post("/api/auth/logout", headers=headers)
+    assert r.status_code == 403 and r.json()["error"]["type"] == "forbidden"
+    assert asyncio.run(_session_count(owner_dsn)) == 1
 
 
 @pytest.mark.parametrize("secure", [False, True])

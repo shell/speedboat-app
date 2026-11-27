@@ -31,7 +31,7 @@ every refresh; the session id (`sid`) is preserved across refreshes. Codes expir
 
 Env: `DEV_IDP_CLIENT_ID` (client_dev), `DEV_IDP_CLIENT_SECRET` (sk_dev_secret),
 `DEV_IDP_ISSUER`, `DEV_IDP_ACCESS_TTL`, `DEV_IDP_REDIRECT_URIS` (comma list, default
-`http://localhost:8080/api/auth/callback`).
+`http://localhost:8080/api/auth/callback` and `http://localhost:5173/api/auth/callback`, the Vite dev server).
 
 Seed (`seed.json`): orgs `org_acme`, `org_globex`; users alice (acme, admin), bob (acme, member),
 carol@globex.test (globex, admin), nora@none.test (no org).

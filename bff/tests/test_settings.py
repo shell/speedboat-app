@@ -58,3 +58,22 @@ def test_dev_kek_with_https_idp_fails_fast():
     real_kek = base64.b64encode(b"k" * 32).decode()
     s = Settings.from_env({"WORKOS_API_BASE_URL": "https://api.workos.com", "KEY_ENCRYPTION_KEY": real_kek})
     assert s.workos_issuer == "https://api.workos.com/user_management/client_dev"
+
+
+def test_empty_workos_issuer_is_derived():
+    s = Settings.from_env({"WORKOS_API_BASE_URL": "http://dev-idp:8081", "WORKOS_ISSUER": ""})
+    assert s.workos_issuer == "http://dev-idp:8081/user_management/client_dev"
+
+
+@pytest.mark.parametrize(
+    "extra,match",
+    [
+        ({"WORKOS_AUTHORIZE_BASE_URL": "http://localhost:8081"}, "WORKOS_AUTHORIZE_BASE_URL"),
+        ({"WORKOS_ISSUER": "http://api.workos.com/user_management/c"}, "WORKOS_ISSUER"),
+    ],
+)
+def test_https_idp_requires_https_authorize_and_issuer(extra, match):
+    real_kek = base64.b64encode(b"k" * 32).decode()
+    env = {"WORKOS_API_BASE_URL": "https://api.workos.com", "KEY_ENCRYPTION_KEY": real_kek, **extra}
+    with pytest.raises(ValueError, match=match):
+        Settings.from_env(env)

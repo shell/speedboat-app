@@ -93,7 +93,6 @@ async def test_invalid_grant_maps_to_idp_error():
     [
         httpx.Response(500),
         httpx.Response(503, text="down"),
-        httpx.Response(401, json={"error": "invalid_client"}),
         httpx.Response(200, text="not json"),
     ],
 )
@@ -105,6 +104,38 @@ async def test_server_errors_are_unavailable(response):
     finally:
         await idp.aclose()
     assert ei.value.kind == "unavailable"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(401, json={"error": "invalid_client"}),
+        httpx.Response(403, text="forbidden"),
+        httpx.Response(404),
+        httpx.Response(400, json={"error": "invalid_request"}),
+    ],
+)
+async def test_idp_4xx_is_misconfigured_not_outage(response):
+    idp = _client(lambda r: response)
+    try:
+        with pytest.raises(IdpError) as ei:
+            await idp.authenticate_code("c")
+    finally:
+        await idp.aclose()
+    assert ei.value.kind == "misconfigured"
+    assert "HTTP 4" in str(ei.value)
+
+
+@pytest.mark.parametrize("field", ["code", "error"])
+async def test_organization_selection_required(field):
+    idp = _client(lambda r: httpx.Response(400, json={field: "organization_selection_required", "pending_authentication_token": "pat-secret"}))
+    try:
+        with pytest.raises(IdpError) as ei:
+            await idp.authenticate_code("c")
+    finally:
+        await idp.aclose()
+    assert ei.value.kind == "org_selection_required"
+    assert "pat-secret" not in str(ei.value)
 
 
 async def test_transport_error_is_unavailable():

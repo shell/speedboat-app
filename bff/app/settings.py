@@ -66,6 +66,13 @@ class Settings:
             and settings.workos_api_base_url.startswith("https://")
         ):
             raise ValueError("dev KEY_ENCRYPTION_KEY with a non-dev IdP")
+        if settings.workos_api_base_url.startswith("https://"):
+            for name, url in (
+                ("WORKOS_AUTHORIZE_BASE_URL", settings.workos_authorize_base_url),
+                ("WORKOS_ISSUER", settings.workos_issuer),
+            ):
+                if not url.startswith("https://"):
+                    raise ValueError(f"{name} must be https when WORKOS_API_BASE_URL is https")
         return settings
 
 

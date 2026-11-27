@@ -71,16 +71,21 @@ PoolDep = Annotated[asyncpg.Pool, Depends(get_pool)]
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
+def check_origin(request: Request) -> None:
+    """CSRF defence on top of SameSite: a mutating request must come from APP_PUBLIC_URL."""
+    settings: Settings = request.app.state.settings
+    if request.method not in _SAFE_METHODS:
+        if request.headers.get("origin") != settings.app_public_url.rstrip("/"):
+            raise ApiError(ErrorType.FORBIDDEN, 403, "Cross-origin request rejected.", False)
+
+
 async def get_identity(request: Request) -> Identity:
     """The signed-in caller, from the `sb_session` cookie. Also stored on request.state.identity
     so the access log can name the org and user.
 
     Order: Origin check (mutating methods only; CSRF defence on top of SameSite) -> cookie -> resolve.
     """
-    settings: Settings = request.app.state.settings
-    if request.method not in _SAFE_METHODS:
-        if request.headers.get("origin") != settings.app_public_url.rstrip("/"):
-            raise ApiError(ErrorType.FORBIDDEN, 403, "Cross-origin request rejected.", False)
+    check_origin(request)
     raw = request.cookies.get(SESSION_COOKIE)
     if not raw:
         raise ApiError(ErrorType.UNAUTHENTICATED, 401, "Sign in required.", False)

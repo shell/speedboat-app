@@ -139,6 +139,7 @@ uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 BFF_ENABLE_FAULTS=true PROMETHEUS_PUBLIC_URL=http://localhost:9091 \
 DATABASE_URL=postgresql://app_user:app_user@localhost:5433/speedboat \
 APP_PUBLIC_URL=http://localhost:5173 \
+WORKOS_ISSUER=http://dev-idp:8081/user_management/client_dev \
   .venv/bin/uvicorn app.main:create_app_from_env --factory --port 8000 --reload
 
 cd web
@@ -146,9 +147,11 @@ pnpm install && pnpm dev                        # Vite on :5173, proxies /api to
 ```
 
 The BFF defaults to `PARASAIL_BASE_URL=http://localhost:3001` outside
-compose. The `/api/auth/callback` redirect must be registered with the IdP
-(`DEV_IDP_REDIRECT_URIS`), so the full sign-in flow is simplest through
-compose on :8080; the Vite setup is for UI work. In dev mode it serves `/metrics` on host port 9464.
+compose. Sign-in works from Vite too: `dev-idp` accepts the
+`http://localhost:5173/api/auth/callback` redirect by default, and
+`WORKOS_ISSUER` is set above because `dev-idp` signs tokens as
+`http://dev-idp:8081/...` while a host BFF would otherwise derive
+`http://localhost:8081/...`. In dev mode it serves `/metrics` on host port 9464.
 
 ## Test
 
@@ -189,7 +192,8 @@ through to the BFF, so setting them in `.env` is the whole switch:
 (the same URL), `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_ISSUER`,
 `APP_PUBLIC_URL`, `COOKIE_SECURE=true`, a fresh `KEY_ENCRYPTION_KEY`
 (`openssl rand -base64 32`; `app` and `migrate` both read it, so seeding with a
-custom key works) and `DEV_SEED=false`. Register `<APP_PUBLIC_URL>/api/auth/callback`
+custom key works on a fresh volume only: changing it after the first boot makes
+existing keys undecryptable, and chat returns 500 until an admin re-enters the key) and `DEV_SEED=false`. Register `<APP_PUBLIC_URL>/api/auth/callback`
 as a redirect URI in WorkOS. The BFF refuses to start with the dev master key
 when `WORKOS_API_BASE_URL` starts with `https://`. All variables are listed in
 [`.env.example`](.env.example).
