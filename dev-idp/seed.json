@@ -1,0 +1,12 @@
+{
+  "organizations": [
+    {"id": "org_acme", "name": "Acme"},
+    {"id": "org_globex", "name": "Globex"}
+  ],
+  "users": [
+    {"id": "user_alice", "email": "alice@acme.test", "first_name": "Alice", "last_name": "Anderson", "organization_id": "org_acme", "role": "admin"},
+    {"id": "user_bob", "email": "bob@acme.test", "first_name": "Bob", "last_name": "Brown", "organization_id": "org_acme", "role": "member"},
+    {"id": "user_carol", "email": "carol@globex.test", "first_name": "Carol", "last_name": "Clark", "organization_id": "org_globex", "role": "admin"},
+    {"id": "user_nora", "email": "nora@none.test", "first_name": "Nora", "last_name": "Nobody", "organization_id": null, "role": null}
+  ]
+}

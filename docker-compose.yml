@@ -15,6 +15,22 @@ services:
       timeout: 3s
       retries: 5
 
+  dev-idp:
+    build:
+      context: ./dev-idp
+    ports:
+      - "8081:8081"
+    environment:
+      DEV_IDP_CLIENT_ID: ${DEV_IDP_CLIENT_ID:-client_dev}
+      DEV_IDP_CLIENT_SECRET: ${DEV_IDP_CLIENT_SECRET:-sk_dev_secret}
+      DEV_IDP_ACCESS_TTL: ${DEV_IDP_ACCESS_TTL:-300}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/healthz').read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   app:
     build:
       context: ./bff
