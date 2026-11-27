@@ -140,7 +140,7 @@ real API is unaffected.
 
 ```
 web/              React + TS SPA (Vite build), nginx.conf, Dockerfile
-bff/              FastAPI BFF: routes, upstream client, error envelope, obs/ (logs, metrics, middleware); tests/
+bff/              FastAPI BFF: routes, upstream client, error envelope, obs/ (logs, metrics, middleware, dashboard link); tests/
 ops/prometheus/   prometheus.yml, rules.yml (recording + alert rules), rules.test.yml (promtool)
 mock/             vendored mock (one change, above)
 scripts/          check-stream.sh

@@ -1,7 +1,7 @@
+import httpx
+
 from app.obs.dashboard import build_dashboard_url
 from app.routes.chat import CHAT_COMPLETIONS_ROUTE
-
-import httpx
 
 
 def handler(request: httpx.Request) -> httpx.Response:

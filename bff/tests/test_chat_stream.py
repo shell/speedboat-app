@@ -316,3 +316,16 @@ async def test_relay_cancelled_inside_anext_then_aclose_finishes_once():
         tg.cancel_scope.cancel()
     await stream.aclose()
     assert stats.outcome == "client_aborted" and hanging.released and finished == [stats]
+
+
+@pytest.mark.anyio
+async def test_relay_never_iterated_failed_close_then_iteration_yields_nothing():
+    class FailingClose:
+        async def aclose(self):
+            raise RuntimeError("upstream close failed")
+
+    stream, stats, finished = relay(FailingClose())
+    with pytest.raises(RuntimeError):
+        await stream.aclose()
+    assert [chunk async for chunk in stream] == []
+    assert finished == [stats]

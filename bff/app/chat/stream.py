@@ -141,6 +141,8 @@ class RelayStream:
         return self
 
     async def __anext__(self) -> bytes:
+        if self._closed:
+            raise StopAsyncIteration  # never touch the generator after close: on_finish must not run twice
         # From here on the generator's own finally owns cleanup.
         self._started = True
         return await self._gen.__anext__()
