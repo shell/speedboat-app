@@ -30,8 +30,10 @@ class ModelCatalog:
         upstream: UpstreamClient,
         ttl_s: float = 300,
         clock: Callable[[], float] = time.monotonic,
+        on_model: Callable[[str], None] | None = None,
     ):
         self._upstream = upstream
+        self._on_model = on_model
         self._ttl_s = ttl_s
         self._clock = clock
         self._pricing: dict[str, Pricing | None] = {}
@@ -45,6 +47,9 @@ class ModelCatalog:
             catalog[m["id"]] = _parse_pricing(m.get("pricing"))
         self._pricing = catalog
         self._loaded_at = self._clock()
+        if self._on_model is not None:
+            for model_id in catalog:
+                self._on_model(model_id)
 
     async def ensure_loaded(self) -> None:
         if self._loaded_at is not None and self._clock() - self._loaded_at < self._ttl_s:

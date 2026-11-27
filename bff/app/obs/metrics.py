@@ -3,6 +3,8 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 UPSTREAM_ENDPOINTS = ("models", "chat")
 UPSTREAM_STATUSES = ("200", "401", "403", "404", "429", "500", "502", "503", "504", "error")
 
+STREAM_OUTCOMES = ("completed", "client_aborted", "upstream_dropped", "upstream_error")
+
 KNOWN_ROUTES = {"/api/models", "/api/chat/completions", "/api/config", "/healthz"}
 
 
@@ -41,3 +43,9 @@ class Metrics:
         for endpoint in UPSTREAM_ENDPOINTS:
             for status in UPSTREAM_STATUSES:
                 self.upstream_requests.labels(endpoint=endpoint, status=status)
+        self.init_model_series("other")
+
+    def init_model_series(self, model: str) -> None:
+        """Pre-create a model's outcome series at 0 (same first-sample reason as above)."""
+        for outcome in STREAM_OUTCOMES:
+            self.llm_stream_outcomes.labels(model, outcome)

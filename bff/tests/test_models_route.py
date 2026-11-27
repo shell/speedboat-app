@@ -91,3 +91,14 @@ def test_models_non_json_200_is_502(make_client):
     client, _ = make_client(lambda req: httpx.Response(200, text="<html>"))
     r = client.get("/api/models")
     assert r.status_code == 502 and r.json()["error"]["type"] == "upstream_unavailable"
+
+
+def test_stream_outcome_series_exist_at_zero_for_catalog_models(make_client):
+    client, registry = make_client(ok)
+    g = registry.get_sample_value
+    for outcome in ("completed", "client_aborted", "upstream_dropped", "upstream_error"):
+        assert g("llm_stream_outcomes_total", {"model": "other", "outcome": outcome}) == 0.0
+    assert g("llm_stream_outcomes_total", {"model": MODEL_70B["id"], "outcome": "upstream_dropped"}) is None
+    client.get("/api/models")
+    for outcome in ("completed", "client_aborted", "upstream_dropped", "upstream_error"):
+        assert g("llm_stream_outcomes_total", {"model": MODEL_70B["id"], "outcome": outcome}) == 0.0

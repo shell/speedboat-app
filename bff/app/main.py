@@ -31,7 +31,7 @@ def create_app(
         timeout=httpx.Timeout(connect=5, read=30, write=10, pool=5),
     )
     upstream = UpstreamClient(http_client, settings.parasail_api_key, metrics)
-    catalog = ModelCatalog(upstream)
+    catalog = ModelCatalog(upstream, on_model=metrics.init_model_series)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
