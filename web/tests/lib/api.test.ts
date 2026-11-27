@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ApiError, fetchConfig, fetchMe, fetchModels, logout, newRequestId, setUnauthenticatedHandler, streamChat, toShape } from "../../src/lib/api";
+import { ApiError, fetchConfig, fetchMe, getOrgKey, putOrgKey, revokeOrgKey, fetchModels, logout, newRequestId, setUnauthenticatedHandler, streamChat, toShape } from "../../src/lib/api";
 import type { ChatRequestBody } from "../../src/lib/api";
 
 const enc = new TextEncoder();
@@ -296,4 +296,59 @@ test("streamChat sends credentials same-origin", async () => {
     requestId: "r", signal: new AbortController().signal, onDelta: () => {}, fetchImpl: f,
   });
   expect(init?.credentials).toBe("same-origin");
+});
+
+const META = { id: "k1", name: "prod", prefix: "psk-globex", last_four: "st1", created_by_email: "c@x.io", created_at: "2026-01-01T00:00:00Z" };
+
+test("getOrgKey returns meta, or null for {key:null}", async () => {
+  const f = (async () => new Response(JSON.stringify({ key: META }))) as unknown as typeof fetch;
+  expect(await getOrgKey({ fetchImpl: f })).toEqual(META);
+  const n = (async () => new Response(JSON.stringify({ key: null }))) as unknown as typeof fetch;
+  expect(await getOrgKey({ fetchImpl: n })).toBeNull();
+});
+
+test("putOrgKey sends PUT JSON {name, secret} and returns the meta", async () => {
+  let url = "";
+  let init: RequestInit | undefined;
+  const f = (async (u: string, i: RequestInit) => {
+    url = u;
+    init = i;
+    return new Response(JSON.stringify({ key: META }));
+  }) as unknown as typeof fetch;
+  expect(await putOrgKey("prod", "psk-a-b", { fetchImpl: f })).toEqual(META);
+  expect(url).toBe("/api/org/key");
+  expect(init?.method).toBe("PUT");
+  expect(init?.credentials).toBe("same-origin");
+  const h = init?.headers as Record<string, string>;
+  expect(h["Content-Type"]).toBe("application/json");
+  expect(h["X-Request-ID"]).toBeTruthy();
+  expect(JSON.parse(init?.body as string)).toEqual({ name: "prod", secret: "psk-a-b" });
+});
+
+test("putOrgKey surfaces the server message on 400 invalid_request", async () => {
+  const f = (async () =>
+    new Response(
+      JSON.stringify({ error: { type: "invalid_request", code: 400, message: "Expected a key like psk-<access>-<secret>.", request_id: "r", retryable: false } }),
+      { status: 400 },
+    )) as unknown as typeof fetch;
+  const e = await putOrgKey("n", "bad", { fetchImpl: f }).catch((x) => x);
+  expect(e).toBeInstanceOf(ApiError);
+  expect(e.type).toBe("invalid_request");
+  expect(e.message).toBe("Expected a key like psk-<access>-<secret>.");
+});
+
+test("revokeOrgKey DELETEs and resolves on 204; a 401 fires the handler", async () => {
+  let init: RequestInit | undefined;
+  const f = (async (_u: string, i: RequestInit) => {
+    init = i;
+    return new Response(null, { status: 204 });
+  }) as unknown as typeof fetch;
+  await revokeOrgKey({ fetchImpl: f });
+  expect(init?.method).toBe("DELETE");
+  let n = 0;
+  setUnauthenticatedHandler(() => n++);
+  const no = (async () => unauth()) as unknown as typeof fetch;
+  await expect(revokeOrgKey({ fetchImpl: no })).rejects.toBeInstanceOf(ApiError);
+  expect(n).toBe(1);
+  setUnauthenticatedHandler(() => {});
 });

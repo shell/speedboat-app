@@ -162,6 +162,59 @@ export async function logout(opts: Pick<FetchOpts, "fetchImpl"> = {}): Promise<v
   if (!res.ok) throw await parseError(res, rid);
 }
 
+export type KeyMeta = {
+  id: string;
+  name: string;
+  prefix: string;
+  last_four: string;
+  created_by_email: string;
+  created_at: string;
+};
+
+async function orgKeyRequest(method: string, body: unknown, fetchImpl?: typeof fetch): Promise<Response> {
+  const rid = newRequestId();
+  const headers: Record<string, string> = { "X-Request-ID": rid };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  let res: Response;
+  try {
+    res = await (fetchImpl ?? fetch)("/api/org/key", {
+      method,
+      headers,
+      credentials: "same-origin",
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw unreachable(rid);
+  }
+  if (!res.ok) throw await errorFromResponse(res, rid);
+  return res;
+}
+
+async function keyFromResponse(res: Response): Promise<KeyMeta | null> {
+  try {
+    const j = (await res.json()) as { key?: KeyMeta | null } | null;
+    if (j && j.key === null) return null;
+    if (j?.key && typeof j.key.id === "string") return j.key;
+  } catch {
+    // fall through
+  }
+  throw unreachable(res.headers.get("X-Request-ID") ?? "");
+}
+
+export async function getOrgKey(opts: Pick<FetchOpts, "fetchImpl"> = {}): Promise<KeyMeta | null> {
+  return keyFromResponse(await orgKeyRequest("GET", undefined, opts.fetchImpl));
+}
+
+export async function putOrgKey(name: string, secret: string, opts: Pick<FetchOpts, "fetchImpl"> = {}): Promise<KeyMeta> {
+  const k = await keyFromResponse(await orgKeyRequest("PUT", { name, secret }, opts.fetchImpl));
+  if (!k) throw unreachable("");
+  return k;
+}
+
+export async function revokeOrgKey(opts: Pick<FetchOpts, "fetchImpl"> = {}): Promise<void> {
+  await orgKeyRequest("DELETE", undefined, opts.fetchImpl);
+}
+
 export async function fetchConfig(opts: FetchOpts = {}): Promise<AppConfig> {
   const fallback: AppConfig = { faultsEnabled: false, dashboardUrl: null };
   try {

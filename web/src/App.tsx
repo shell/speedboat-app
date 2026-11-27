@@ -130,7 +130,7 @@ function AppView({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
         }}
       />
       <main className="main">
-        <Header models={models} me={me} onSignOut={onSignOut} onOpenKey={() => {}} />
+        <Header models={models} me={me} onSignOut={onSignOut} />
         {shareInvalid && (
           <div className="share-banner" role="status">
             <p>This share link is invalid or incomplete.</p>
