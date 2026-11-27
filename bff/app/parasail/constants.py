@@ -14,6 +14,12 @@ DEFAULT_API_KEY = "psk-mock-mockkey"
 # The read timeout doubles as the mid-stream stall detector.
 DEFAULT_TIMEOUT = httpx.Timeout(connect=5, read=30, write=10, pool=5)
 
+# Upstream connection pool, per process. HTTP/1.1, so each open chat stream holds one
+# connection for its whole duration: max_connections caps concurrent upstream requests.
+# Request max_connections+1 waits DEFAULT_TIMEOUT.pool for a free connection, then fails
+# as upstream_unreachable (504, retryable).
+DEFAULT_LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=5)
+
 # Mock-only error injection, forwarded from the dev fault headers.
 SIMULATE_QUERY_PARAM = "_simulate"
 

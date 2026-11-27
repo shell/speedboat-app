@@ -6,6 +6,7 @@ from ..http_utils.constants import ACCEPT_HEADER, REQUEST_ID_HEADER, SSE_MEDIA_T
 from ..http_utils.misc import bearer_auth
 from .constants import (
     CHAT_COMPLETIONS_PATH,
+    DEFAULT_LIMITS,
     DEFAULT_TIMEOUT,
     ENDPOINT_CHAT,
     ENDPOINT_MODELS,
@@ -36,8 +37,12 @@ class ParasailClient:
         request_id: Callable[[], str | None] = lambda: None,
         on_result: ResultHook = lambda endpoint, status: None,
     ) -> "ParasailClient":
-        """Build a client with its own httpx.AsyncClient (Parasail timeouts); close it with aclose()."""
-        http = httpx.AsyncClient(base_url=base_url, transport=transport, timeout=DEFAULT_TIMEOUT)
+        """Build a client with its own httpx.AsyncClient (Parasail timeouts and pool limits);
+        close it with aclose(). The limits apply to httpx's default transport, so a custom
+        `transport` (tests) brings its own."""
+        http = httpx.AsyncClient(
+            base_url=base_url, transport=transport, timeout=DEFAULT_TIMEOUT, limits=DEFAULT_LIMITS
+        )
         return cls(http, api_key, request_id=request_id, on_result=on_result)
 
     async def aclose(self) -> None:

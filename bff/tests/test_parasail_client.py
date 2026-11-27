@@ -3,7 +3,7 @@ import pytest
 
 from app.errors import ApiError
 from app.parasail import ParasailClient
-from app.parasail.constants import DEFAULT_TIMEOUT
+from app.parasail.constants import DEFAULT_LIMITS, DEFAULT_TIMEOUT
 
 
 def make(handler, *, request_id=None, results=None):
@@ -142,6 +142,21 @@ async def test_create_builds_client_against_base_url():
 async def test_create_uses_parasail_timeout():
     client = ParasailClient.create("http://upstream.test", "psk-test-secret")
     assert client._client.timeout == DEFAULT_TIMEOUT
+    await client.aclose()
+
+
+@pytest.mark.anyio
+async def test_create_sets_connection_pool_limits(monkeypatch):
+    seen = {}
+    real_async_client = httpx.AsyncClient
+
+    def spy(*args, **kwargs):
+        seen.update(kwargs)
+        return real_async_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", spy)
+    client = ParasailClient.create("http://upstream.test", "psk-test-secret")
+    assert seen["limits"] == DEFAULT_LIMITS
     await client.aclose()
 
 
