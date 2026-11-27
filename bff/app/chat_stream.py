@@ -7,10 +7,13 @@ from dataclasses import dataclass
 import anyio
 import httpx
 
-from .errors import ApiError, error_body, normalize_stream_error
+from .errors import ApiError, error_body
 from .http_utils.sse import SseParser, encode_data_event
+from .parasail.constants import STREAM_DONE
+from .parasail.errors import normalize_stream_error
+from .parasail.stream import parse_chunk
 
-DONE_FRAME = encode_data_event("[DONE]")
+DONE_FRAME = encode_data_event(STREAM_DONE)
 
 
 def _dropped_error() -> ApiError:
@@ -34,22 +37,15 @@ def sse_error_event(err: ApiError, request_id: str) -> bytes:
 
 
 def _observe(payload: str, stats: StreamStats, clock: Callable[[], float]) -> dict | None:
-    """Update stats from one payload; return the upstream `error` object if it is an error event."""
-    try:
-        obj = json.loads(payload)
-    except ValueError:
+    """Update stats from one payload; return the upstream error object if it is one."""
+    chunk = parse_chunk(payload)
+    if chunk is None:
         return None
-    if not isinstance(obj, dict):
-        return None
-    if isinstance(obj.get("error"), dict):
-        return obj["error"]
-    if isinstance(obj.get("usage"), dict):
-        stats.usage = obj["usage"]
-    choices = obj.get("choices")
-    if not (isinstance(choices, list) and choices and isinstance(choices[0], dict)):
-        return None
-    delta = choices[0].get("delta")
-    if isinstance(delta, dict) and isinstance(delta.get("content"), str) and delta["content"]:
+    if chunk.error is not None:
+        return chunk.error
+    if chunk.usage is not None:
+        stats.usage = chunk.usage
+    if chunk.content:
         if stats.first_token_at is None:
             stats.first_token_at = clock()
         stats.chunks += 1
@@ -81,7 +77,7 @@ async def relay_stream(
             else:
                 async for raw in upstream.aiter_bytes():
                     for payload in parser.feed(raw):
-                        if payload == "[DONE]":
+                        if payload == STREAM_DONE:
                             stats.outcome = "completed"
                             final = True
                             yield DONE_FRAME

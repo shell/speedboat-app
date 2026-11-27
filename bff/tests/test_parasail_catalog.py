@@ -2,9 +2,8 @@ import httpx
 import pytest
 from prometheus_client import CollectorRegistry
 
-from app.catalog import ModelCatalog, Pricing
+from app.parasail import ModelCatalog, ParasailClient, Pricing
 from app.obs.metrics import Metrics
-from app.upstream import UpstreamClient
 from conftest import MODEL_70B
 
 MID = MODEL_70B["id"]
@@ -12,7 +11,7 @@ MID = MODEL_70B["id"]
 
 def build(handler, clock=lambda: 0.0):
     client = httpx.AsyncClient(base_url="http://upstream.test", transport=httpx.MockTransport(handler))
-    up = UpstreamClient(client, "psk-test-secret", Metrics(CollectorRegistry()))
+    up = ParasailClient(client, "psk-test-secret", Metrics(CollectorRegistry()))
     return ModelCatalog(up, clock=clock)
 
 

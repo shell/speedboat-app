@@ -1,17 +1,16 @@
 import httpx
 
-from .errors import ApiError, normalize_upstream_error, transport_error
+from ..http_utils.constants import ACCEPT_HEADER, REQUEST_ID_HEADER, SSE_MEDIA_TYPE
+from ..http_utils.misc import bearer_auth
+from ..obs.metrics import Metrics
+from ..request_id import request_id_var
+from .constants import CHAT_COMPLETIONS_PATH, MODELS_PATH, SIMULATE_QUERY_PARAM, STREAM_OPTIONS
+from .errors import normalize_upstream_error, transport_error, unexpected_models_body
 
 
-def _unexpected_models_body() -> ApiError:
-    return ApiError("upstream_unavailable", 502, "Upstream returned an unexpected models response.", True)
-from .http_utils.auth import bearer_auth
-from .http_utils.constants import ACCEPT_HEADER, REQUEST_ID_HEADER, SSE_MEDIA_TYPE
-from .obs.metrics import Metrics
-from .request_id import request_id_var
+class ParasailClient:
+    """Calls the Parasail API with the server-held key; every failure surfaces as an ApiError."""
 
-
-class UpstreamClient:
     def __init__(self, client: httpx.AsyncClient, api_key: str, metrics: Metrics):
         self._client = client
         self._api_key = api_key
@@ -26,14 +25,14 @@ class UpstreamClient:
 
     @staticmethod
     def _params(simulate: int | None) -> dict | None:
-        return {"_simulate": simulate} if simulate is not None else None
+        return {SIMULATE_QUERY_PARAM: simulate} if simulate is not None else None
 
     def _count(self, endpoint: str, status: str) -> None:
         self._metrics.upstream_requests.labels(endpoint=endpoint, status=status).inc()
 
     async def get_models(self, *, simulate: int | None = None) -> dict:
         try:
-            resp = await self._client.get("/v1/models", headers=self._headers(), params=self._params(simulate))
+            resp = await self._client.get(MODELS_PATH, headers=self._headers(), params=self._params(simulate))
         except httpx.TransportError:
             self._count("models", "error")
             raise transport_error()
@@ -43,21 +42,23 @@ class UpstreamClient:
         try:
             body = resp.json()
         except ValueError:
-            raise _unexpected_models_body()
+            raise unexpected_models_body()
         if not (isinstance(body, dict) and isinstance(body.get("data"), list)):
-            raise _unexpected_models_body()
+            raise unexpected_models_body()
         return body
 
     async def open_chat_stream(self, body: dict, *, simulate: int | None = None) -> httpx.Response:
-        """Open the upstream SSE stream; the caller owns (and must close) the response.
+        """Open a streaming chat completion; the caller owns (and must close) the response.
 
-        Non-2xx responses are read, closed and raised as a normalized ApiError so
-        the route can answer with a JSON envelope before any streaming starts.
+        `body` is the validated request (model, messages, sampling params); the
+        client always streams and asks for usage on the final chunk. Non-2xx
+        responses are read, closed and raised as a normalized ApiError so the
+        route can answer with a JSON envelope before any streaming starts.
         """
         request = self._client.build_request(
             "POST",
-            "/v1/chat/completions",
-            json=body,
+            CHAT_COMPLETIONS_PATH,
+            json={**body, "stream": True, "stream_options": STREAM_OPTIONS},
             headers={**self._headers(), ACCEPT_HEADER: SSE_MEDIA_TYPE},
             params=self._params(simulate),
         )

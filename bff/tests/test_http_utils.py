@@ -1,9 +1,8 @@
 import pytest
 
 from app.http_utils.asgi import get_header, with_header
-from app.http_utils.auth import bearer_auth
+from app.http_utils.misc import bearer_auth, is_error_status
 from app.http_utils.sse import SseParser, encode_data_event
-from app.http_utils.status import is_error_status
 
 
 def test_encode_single_line():

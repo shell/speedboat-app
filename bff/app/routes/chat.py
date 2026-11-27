@@ -24,7 +24,7 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    """Allowlist of fields forwarded upstream; anything else is dropped."""
+    """Allowlist of fields forwarded to Parasail; anything else is dropped."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -35,10 +35,6 @@ class ChatRequest(BaseModel):
     max_tokens: int | None = Field(default=None, ge=1, le=32768)
     stop: list[str] | None = Field(default=None, max_length=4)
     seed: int | None = None
-
-
-def upstream_body(req: ChatRequest) -> dict:
-    return {**req.model_dump(exclude_none=True), "stream": True, "stream_options": {"include_usage": True}}
 
 
 @router.post("/api/chat/completions")
@@ -53,7 +49,7 @@ async def chat_completions(body: ChatRequest, request: Request):
     pricing = state.catalog.pricing_for(body.model)
     # Opened before the StreamingResponse so pre-stream upstream errors become
     # a JSON envelope with the mapped status rather than a 200 SSE stream.
-    upstream = await state.upstream.open_chat_stream(upstream_body(body), simulate=faults.simulate)
+    upstream = await state.parasail.open_chat_stream(body.model_dump(exclude_none=True), simulate=faults.simulate)
     state.metrics.llm_active_streams.inc()
 
     def on_finish(s: StreamStats) -> None:

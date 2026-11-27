@@ -5,7 +5,7 @@ import httpx
 import pytest
 from prometheus_client import CollectorRegistry
 
-from app.catalog import Pricing
+from app.parasail import Pricing
 from app.chat_stream import StreamStats
 from app.obs.logging import JsonFormatter
 from app.obs.metrics import Metrics

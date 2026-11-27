@@ -5,7 +5,6 @@ import httpx
 from fastapi import FastAPI
 from prometheus_client import REGISTRY, CollectorRegistry, start_http_server
 
-from .catalog import ModelCatalog
 from .errors import install_error_handlers
 from .obs.logging import configure_logging
 from .obs.metrics import Metrics
@@ -13,8 +12,9 @@ from .obs.middleware import ObservabilityMiddleware
 from .routes import chat as chat_routes
 from .routes import meta as meta_routes
 from .routes import models as models_routes
+from .parasail import ModelCatalog, ParasailClient
+from .parasail.constants import DEFAULT_TIMEOUT
 from .settings import Settings
-from .upstream import UpstreamClient
 
 
 def create_app(
@@ -28,10 +28,10 @@ def create_app(
     http_client = httpx.AsyncClient(
         base_url=settings.parasail_base_url,
         transport=transport,
-        timeout=httpx.Timeout(connect=5, read=30, write=10, pool=5),
+        timeout=DEFAULT_TIMEOUT,
     )
-    upstream = UpstreamClient(http_client, settings.parasail_api_key, metrics)
-    catalog = ModelCatalog(upstream, on_model=metrics.init_model_series)
+    parasail = ParasailClient(http_client, settings.parasail_api_key, metrics)
+    catalog = ModelCatalog(parasail, on_model=metrics.init_model_series)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -50,7 +50,7 @@ def create_app(
     app = FastAPI(lifespan=lifespan)
     app.state.settings = settings
     app.state.metrics = metrics
-    app.state.upstream = upstream
+    app.state.parasail = parasail
     app.state.catalog = catalog
     install_error_handlers(app)
     app.add_middleware(ObservabilityMiddleware, metrics=metrics)

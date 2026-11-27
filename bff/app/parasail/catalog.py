@@ -3,15 +3,21 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .errors import ApiError
-from .obs.logging import log_event
-from .upstream import UpstreamClient
+from ..errors import ApiError
+from ..obs.logging import log_event
+from .client import ParasailClient
+from .constants import CATALOG_TTL_S, TOKENS_PER_MTOK
 
 
 @dataclass(frozen=True)
 class Pricing:
     input_per_mtok_usd: float
     output_per_mtok_usd: float
+
+    def cost_usd(self, prompt_tokens: int, completion_tokens: int) -> float:
+        return (
+            prompt_tokens * self.input_per_mtok_usd + completion_tokens * self.output_per_mtok_usd
+        ) / TOKENS_PER_MTOK
 
 
 def _parse_pricing(p) -> Pricing | None:
@@ -27,12 +33,12 @@ def _parse_pricing(p) -> Pricing | None:
 class ModelCatalog:
     def __init__(
         self,
-        upstream: UpstreamClient,
-        ttl_s: float = 300,
+        client: ParasailClient,
+        ttl_s: float = CATALOG_TTL_S,
         clock: Callable[[], float] = time.monotonic,
         on_model: Callable[[str], None] | None = None,
     ):
-        self._upstream = upstream
+        self._client = client
         self._on_model = on_model
         self._ttl_s = ttl_s
         self._clock = clock
@@ -55,7 +61,7 @@ class ModelCatalog:
         if self._loaded_at is not None and self._clock() - self._loaded_at < self._ttl_s:
             return
         try:
-            body = await self._upstream.get_models()
+            body = await self._client.get_models()
             self.update(body["data"])
         except ApiError as e:
             log_event("catalog.refresh_failed", logging.WARNING, error_type=e.type, code=e.status)

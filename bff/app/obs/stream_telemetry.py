@@ -1,4 +1,4 @@
-from ..catalog import Pricing
+from ..parasail import Pricing
 from ..chat_stream import StreamStats
 from .logging import log_event
 from .metrics import Metrics
@@ -22,7 +22,7 @@ def finish_stream(
             prompt = stats.usage.get("prompt_tokens")
             completion = stats.usage.get("completion_tokens")
             if pricing is not None and prompt is not None and completion is not None:
-                cost = prompt * pricing.input_per_mtok_usd / 1e6 + completion * pricing.output_per_mtok_usd / 1e6
+                cost = pricing.cost_usd(prompt, completion)
         metrics.llm_stream_outcomes.labels(model, stats.outcome).inc()
         if ttft_ms is not None:
             metrics.llm_ttft.labels(model).observe(stats.first_token_at - stats.started_at)
