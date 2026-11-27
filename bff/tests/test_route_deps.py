@@ -4,7 +4,7 @@ import httpx
 import pytest
 from starlette.requests import Request
 
-from app.http_utils.constants import SIMULATE_HEADER
+from app.faults import SIMULATE_HEADER
 from app.routes.deps import get_faults, get_settings
 from conftest import BASE_SETTINGS
 

@@ -1,8 +1,11 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from .http_utils.constants import DROP_AFTER_HEADER, SIMULATE_HEADER
 from .http_utils.misc import is_error_status
+
+# Dev-only fault injection (honored only when BFF_ENABLE_FAULTS=true).
+SIMULATE_HEADER = "X-Debug-Simulate"
+DROP_AFTER_HEADER = "X-Debug-Drop-After"
 
 
 @dataclass(frozen=True)
