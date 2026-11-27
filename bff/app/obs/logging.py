@@ -1,3 +1,10 @@
+"""JSON logging to stdout, one object per line.
+
+App code logs only through log_event(): a named event plus fields, never free text.
+Every line carries the current request ID. Prompt/response text, the API key and
+auth headers must never be passed as fields.
+"""
+
 import json
 import logging
 from datetime import datetime, timezone

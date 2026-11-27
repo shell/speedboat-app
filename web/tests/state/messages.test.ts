@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { buildMessages } from "./messages";
-import { DEFAULT_PARAMS, type Turn, type Variant } from "./types";
+import { buildMessages } from "../../src/state/messages";
+import { DEFAULT_PARAMS, type Turn, type Variant } from "../../src/state/types";
 
 const variant = (id: string, content: string): Variant => ({
   id, model: "m", params: DEFAULT_PARAMS, systemPrompt: "", content, status: "done", error: null, createdAt: 0,

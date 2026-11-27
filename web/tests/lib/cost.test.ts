@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { costUsd, estimateTokens, formatMeta, formatUsd } from "./cost";
-import type { Variant } from "../state/types";
-import { DEFAULT_PARAMS } from "../state/types";
+import { costUsd, estimateTokens, formatMeta, formatUsd } from "../../src/lib/cost";
+import type { Variant } from "../../src/state/types";
+import { DEFAULT_PARAMS } from "../../src/state/types";
 
 const pricing = { input_per_mtok_usd: 0.4, output_per_mtok_usd: 0.8 };
 

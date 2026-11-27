@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { countStop, PARAM_BOUNDS, parseMaxTokens, parseSeed, parseStop, promptEstimate, requestBody } from "./params";
-import { DEFAULT_PARAMS } from "../state/types";
+import { countStop, PARAM_BOUNDS, parseMaxTokens, parseSeed, parseStop, promptEstimate, requestBody } from "../../src/lib/params";
+import { DEFAULT_PARAMS } from "../../src/state/types";
 
 test("parseStop trims, drops blanks, caps at 4", () => {
   expect(parseStop("")).toEqual([]);

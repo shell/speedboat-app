@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { loadState, mergeStates, parsePersisted, safeWrite, serializeState } from "./persist";
-import { reducer } from "./reducer";
-import { newChat, type Chat, type PlaygroundState } from "./types";
+import { loadState, mergeStates, parsePersisted, safeWrite, serializeState } from "../../src/state/persist";
+import { reducer } from "../../src/state/reducer";
+import { newChat, type Chat, type PlaygroundState } from "../../src/state/types";
 
 const init = { newId: () => "fresh", now: 1000 };
 

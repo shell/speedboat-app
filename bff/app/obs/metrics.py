@@ -1,3 +1,10 @@
+"""Every Prometheus metric the BFF exports, defined in one place.
+
+One list on purpose: it reads side by side with ops/prometheus/rules.yml and the
+dashboard. Owners (the chat service, the Parasail hook) record into these; unbounded
+labels fall back to OTHER_LABEL.
+"""
+
 from collections.abc import Callable, Iterable
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
@@ -8,7 +15,6 @@ OTHER_LABEL = "other"
 
 class Metrics:
     def __init__(self, registry: CollectorRegistry):
-        self.registry = registry
         self.http_requests = Counter(
             "bff_http_requests_total", "HTTP requests", ["route", "method", "status"], registry=registry
         )

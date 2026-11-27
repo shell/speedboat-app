@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { chatModels, modelLabel } from "./models";
+import { chatModels, modelLabel } from "../../src/lib/models";
 
 test("chatModels keeps models without capabilities, drops audio-only", () => {
   const out = chatModels([

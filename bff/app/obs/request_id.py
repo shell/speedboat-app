@@ -1,3 +1,9 @@
+"""The request ID: the context variable that carries it and the rule for accepting one.
+
+An incoming X-Request-ID is kept only if it matches [A-Za-z0-9_-]{8,64}; anything else
+is replaced by a fresh UUID, so clients cannot inject text into logs through it.
+"""
+
 import re
 import uuid
 from contextvars import ContextVar

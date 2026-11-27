@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { diffSettings } from "./diff";
-import { DEFAULT_PARAMS, type Variant } from "../state/types";
+import { diffSettings } from "../../src/lib/diff";
+import { DEFAULT_PARAMS, type Variant } from "../../src/state/types";
 
 const v: Variant = {
   id: "v", model: "a", params: { ...DEFAULT_PARAMS }, systemPrompt: "", content: "", status: "done", error: null, createdAt: 0,

@@ -1,3 +1,9 @@
+"""The "dashboard": one Prometheus /graph link that opens six query panels.
+
+Prometheus's own query page stands in for Grafana. Some panels use recording rules
+from ops/prometheus/rules.yml. Run `python -m app.obs.dashboard` to print the link.
+"""
+
 from __future__ import annotations
 
 import os

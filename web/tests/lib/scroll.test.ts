@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isUpwardScrollKey, nextStick } from "./scroll";
+import { isUpwardScrollKey, nextStick } from "../../src/lib/scroll";
 
 const sample = (prevTop: number, top: number) => ({ prevTop, top, scrollHeight: 2000, clientHeight: 500 });
 // bottom = scrollTop 1500

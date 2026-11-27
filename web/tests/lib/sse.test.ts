@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { createSseParser } from "./sse";
+import { createSseParser } from "../../src/lib/sse";
 
 test("parser joins split events", () => {
   const p = createSseParser();

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { relativeTime } from "./time";
+import { relativeTime } from "../../src/lib/time";
 
 test("relativeTime buckets", () => {
   const now = 10 * 24 * 3_600_000;

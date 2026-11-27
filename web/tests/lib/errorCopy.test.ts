@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { errorCopy } from "./errorCopy";
+import { errorCopy } from "../../src/lib/errorCopy";
 
 const shape = (type: string) => ({ type, code: 0, message: "srv", requestId: "r", retryable: true });
 

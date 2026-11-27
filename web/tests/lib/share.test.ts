@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { DEFAULT_PARAMS, newChat, type Chat, type Variant } from "../state/types";
-import { MAX_DECODED_BYTES, MAX_SHARE_INPUT_LENGTH, decodeShare, encodeShare, payloadFromChat, startingStateOnly, type SharePayload } from "./share";
+import { DEFAULT_PARAMS, newChat, type Chat, type Variant } from "../../src/state/types";
+import { MAX_DECODED_BYTES, MAX_SHARE_INPUT_LENGTH, decodeShare, encodeShare, payloadFromChat, startingStateOnly, type SharePayload } from "../../src/lib/share";
 
 const P: SharePayload = {
   v: 1,

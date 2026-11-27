@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { ApiError, fetchConfig, fetchModels, newRequestId, streamChat, toShape } from "./api";
-import type { ChatRequestBody } from "./api";
+import { ApiError, fetchConfig, fetchModels, newRequestId, streamChat, toShape } from "../../src/lib/api";
+import type { ChatRequestBody } from "../../src/lib/api";
 
 const enc = new TextEncoder();
 const body: ChatRequestBody = {

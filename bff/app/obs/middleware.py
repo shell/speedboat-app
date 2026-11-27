@@ -1,3 +1,5 @@
+"""Edge observability for every HTTP request: request ID, access log line, HTTP metrics."""
+
 import time
 
 from ..http_utils.asgi import get_header, with_header

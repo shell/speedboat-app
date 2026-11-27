@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { reducer } from "./reducer";
-import { newChat, type PlaygroundState } from "./types";
-import { loadState, serializeState } from "./persist";
-import type { SharePayload } from "../lib/share";
+import { reducer } from "../../src/state/reducer";
+import { newChat, type PlaygroundState } from "../../src/state/types";
+import { loadState, serializeState } from "../../src/state/persist";
+import type { SharePayload } from "../../src/lib/share";
 
 const base = (): PlaygroundState => {
   const c = { ...newChat("a", 1, "m1"), systemPrompt: "sys" };
