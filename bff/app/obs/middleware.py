@@ -51,5 +51,8 @@ class ObservabilityMiddleware:
             route = route_label(scope)
             self.metrics.http_requests.labels(route, scope["method"], str(status)).inc()
             self.metrics.http_duration.labels(route).observe(duration)
+            # Set by get_identity on the shared scope; log-only, never a metric label.
+            identity = (scope.get("state") or {}).get("identity")
+            who = {"org_id": str(identity.org_id), "user_id": str(identity.user_id)} if identity else {}
             log_event("http.request", method=scope["method"], path=scope["path"], route=route,
-                      status=status, duration_ms=round(duration * 1000, 2))
+                      status=status, duration_ms=round(duration * 1000, 2), **who)

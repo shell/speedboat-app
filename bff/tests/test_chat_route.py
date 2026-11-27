@@ -65,6 +65,20 @@ def test_upstream_body_allowlisted(make_client):
     assert seen[0].headers["authorization"] == "Bearer psk-test-secret"
 
 
+def test_chat_uses_org_key(make_client):
+    seen = []
+    client, _ = make_client(upstream(httpx.Response(200, content=sse_body("[DONE]")), seen))
+    client.post("/api/chat/completions", json=CHAT, headers={"Authorization": "Bearer psk-evil"})
+    assert seen[0].headers["authorization"] == "Bearer psk-test-secret"
+
+
+def test_chat_requires_identity_and_key(make_client):
+    client, _ = make_client(upstream(httpx.Response(200, content=sse_body("[DONE]"))), identity=None)
+    assert client.post("/api/chat/completions", json=CHAT).status_code == 401
+    client, _ = make_client(upstream(httpx.Response(200, content=sse_body("[DONE]"))), key=None)
+    assert client.post("/api/chat/completions", json=CHAT).status_code == 409
+
+
 def test_invalid_body_is_400_envelope(make_client):
     client, _ = make_client(upstream(httpx.Response(200, content=sse_body("[DONE]"))))
     r = client.post("/api/chat/completions", json={**CHAT, "messages": []})

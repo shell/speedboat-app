@@ -5,7 +5,8 @@ from app.settings import Settings
 
 def test_defaults():
     s = Settings.from_env({})
-    assert (s.parasail_base_url, s.parasail_api_key) == ("http://localhost:3001", "psk-mock-mockkey")
+    assert s.parasail_base_url == "http://localhost:3001"
+    assert not hasattr(s, "parasail_api_key")
     assert s.faults_enabled is False and s.prometheus_public_url is None
     assert s.metrics_port == 9464 and s.log_level == "INFO"
 

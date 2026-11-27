@@ -6,7 +6,8 @@ from prometheus_client import CollectorRegistry
 from starlette.requests import ClientDisconnect
 
 from app.main import create_app
-from conftest import BASE_SETTINGS, MODEL_70B
+from app.routes.deps import get_identity, get_org_key
+from conftest import ACME_KEY, ALICE, BASE_SETTINGS, MODEL_70B
 
 SSE_BODY = (
     'data: {"choices":[{"index":0,"delta":{"content":"hello"}}]}\n\n'
@@ -27,6 +28,8 @@ async def test_client_gone_before_first_frame_releases_stream_via_real_route(cap
     # relay is never advanced, so neither the gauge nor the upstream connection is released.
     registry = CollectorRegistry()
     app = create_app(BASE_SETTINGS, registry=registry, transport=httpx.MockTransport(handler))
+    app.dependency_overrides[get_identity] = lambda: ALICE
+    app.dependency_overrides[get_org_key] = lambda: ACME_KEY
     scope = {
         "type": "http",
         "asgi": {"version": "3.0", "spec_version": "2.4"},

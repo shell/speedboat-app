@@ -4,6 +4,7 @@ import re
 import socket
 import urllib.request
 
+import httpx
 import pytest
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ from prometheus_client import CollectorRegistry
 from app.main import create_app
 from app.obs.logging import JsonFormatter
 from app.settings import Settings
+from conftest import ALICE
 
 
 @pytest.fixture
@@ -38,6 +40,17 @@ def test_access_log_record(client, caplog):
     rec = next(r for r in caplog.records if r.getMessage() == "http.request")
     assert rec.fields["route"] == "/healthz" and rec.fields["status"] == 200 and rec.fields["method"] == "GET"
     assert json.loads(JsonFormatter().format(rec))["request_id"] == "abcdefgh1234"
+
+
+def test_access_log_has_org_id(make_client, caplog):
+    client, registry = make_client(lambda r: httpx.Response(200, json={"data": []}))
+    client.get("/api/models")
+    rec = next(r for r in caplog.records if r.getMessage() == "http.request")
+    assert rec.fields["org_id"] == str(ALICE.org_id) and rec.fields["user_id"] == str(ALICE.user_id)
+    # identity is a log field only, never a metric label
+    for metric in registry.collect():
+        for sample in metric.samples:
+            assert "org_id" not in sample.labels and "user_id" not in sample.labels
 
 
 def test_http_metrics(client, registry):

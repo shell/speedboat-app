@@ -15,7 +15,19 @@ def test_models_passthrough(make_client):
     assert r.status_code == 200 and r.json() == BODY
 
 
-def test_injects_server_key_and_drops_client_auth(make_client):
+def test_models_requires_identity(make_client):
+    client, _ = make_client(ok, identity=None)
+    r = client.get("/api/models")
+    assert r.status_code == 401 and r.json()["error"]["type"] == "unauthenticated"
+
+
+def test_models_without_key_is_org_key_missing(make_client):
+    client, _ = make_client(ok, key=None)
+    r = client.get("/api/models")
+    assert r.status_code == 409 and r.json()["error"]["type"] == "org_key_missing"
+
+
+def test_injects_org_key_and_drops_client_auth(make_client):
     seen = []
     client, _ = make_client(lambda req: (seen.append(req), ok(req))[1])
     client.get("/api/models", headers={"Authorization": "Bearer psk-evil-x"})

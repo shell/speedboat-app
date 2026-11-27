@@ -23,6 +23,7 @@ def finish_stream(
     pricing: Pricing | None,
     now: float,
     request_id: str | None = None,
+    context: dict | None = None,
 ) -> dict:
     """Record metrics and the chat.stream_end log for a finished stream (no content)."""
     model = stats.model_label
@@ -56,5 +57,6 @@ def finish_stream(
         "error_type": stats.error_type,
         "injected": stats.injected,
     }
-    log_event("chat.stream_end", request_id=request_id, **summary)
+    # context (org_id, user_id, key_id) is log-only: never a metric label.
+    log_event("chat.stream_end", request_id=request_id, **summary, **(context or {}))
     return summary

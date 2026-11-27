@@ -12,7 +12,7 @@ from .obs.logging import configure_logging
 from .obs.metrics import OTHER_LABEL, Metrics, upstream_result_counter
 from .obs.middleware import ObservabilityMiddleware
 from .obs.request_id import request_id_var
-from .parasail import ENDPOINTS, TRACKED_STATUSES, ModelCatalog, ParasailClient
+from .parasail import ENDPOINTS, TRACKED_STATUSES, Catalogs, ParasailClient
 from .routes import chat as chat_routes
 from .routes import meta as meta_routes
 from .routes import models as models_routes
@@ -33,9 +33,9 @@ def create_app(
         request_id=request_id_var.get,
         on_result=upstream_result_counter(metrics, ENDPOINTS, TRACKED_STATUSES),
     )
-    catalog = ModelCatalog(parasail, settings.parasail_api_key, on_model=lambda model: init_outcome_series(metrics, model))
+    catalogs = Catalogs(parasail, on_model=lambda model: init_outcome_series(metrics, model))
     init_outcome_series(metrics, OTHER_LABEL)
-    chat = ChatService(parasail=parasail, catalog=catalog, metrics=metrics, api_key=settings.parasail_api_key)
+    chat = ChatService(parasail=parasail, catalogs=catalogs, metrics=metrics)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -53,7 +53,7 @@ def create_app(
     configure_logging(settings.log_level)
     app = FastAPI(lifespan=lifespan)
     app.state.settings = settings
-    app.state.catalog = catalog
+    app.state.catalogs = catalogs
     app.state.chat = chat
     install_error_handlers(app)
     # Last added runs first: Observability (request id, access log, metrics)

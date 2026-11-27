@@ -10,9 +10,9 @@ from app.errors import ApiError
 from app.faults import Faults
 from app.http_utils.constants import SSE_MEDIA_TYPE
 from app.obs.metrics import Metrics
-from app.parasail import ModelCatalog, ParasailClient
+from app.parasail import Catalogs, ParasailClient
 from app.routes.streaming import ClosingStreamingResponse
-from conftest import MODEL_70B
+from conftest import ACME_KEY, ALICE, MODEL_70B
 
 MODEL = MODEL_70B["id"]
 PAYLOAD = {"model": MODEL, "messages": [{"role": "user", "content": "hi"}]}
@@ -43,7 +43,7 @@ def make_service(chat_response: httpx.Response, clock=None):
     http_client = httpx.AsyncClient(base_url="http://upstream.test", transport=httpx.MockTransport(handler))
     parasail = ParasailClient(http_client)
     kwargs = {"clock": clock} if clock is not None else {}
-    service = ChatService(parasail=parasail, catalog=ModelCatalog(parasail, "psk-test"), metrics=metrics, api_key="psk-test", **kwargs)
+    service = ChatService(parasail=parasail, catalogs=Catalogs(parasail), metrics=metrics, **kwargs)
     return service, registry, http_client, metrics
 
 
@@ -55,7 +55,7 @@ def ok_response() -> httpx.Response:
 async def test_gauge_is_one_while_open_and_zero_after_consumed():
     service, reg, http, _ = make_service(ok_response())
     async with http:
-        stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
+        stream = await service.start(PAYLOAD, key=ACME_KEY, identity=ALICE, faults=NO_FAULTS, request_id="r1")
         assert reg.get_sample_value("llm_active_streams") == 1
         frames = [f async for f in stream]
     assert frames[-1].strip() == b"data: [DONE]"
@@ -67,7 +67,7 @@ async def test_gauge_stays_zero_when_upstream_open_fails():
     service, reg, http, _ = make_service(httpx.Response(500, json={"error": "boom"}))
     async with http:
         with pytest.raises(ApiError):
-            await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
+            await service.start(PAYLOAD, key=ACME_KEY, identity=ALICE, faults=NO_FAULTS, request_id="r1")
     assert (reg.get_sample_value("llm_active_streams") or 0) == 0
 
 
@@ -80,7 +80,7 @@ async def test_gauge_returns_to_zero_and_failure_logged_when_finish_stream_raise
     service, reg, http, _ = make_service(ok_response())
     async with http:
         with caplog.at_level("ERROR", logger="bff"):
-            stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
+            stream = await service.start(PAYLOAD, key=ACME_KEY, identity=ALICE, faults=NO_FAULTS, request_id="r1")
             frames = [f async for f in stream]
     assert frames[-1].strip() == b"data: [DONE]"
     assert reg.get_sample_value("llm_active_streams") == 0
@@ -93,7 +93,7 @@ async def test_stream_end_timings_come_from_the_injected_clock(caplog):
     service, _, http, _ = make_service(ok_response(), clock=clock)
     async with http:
         with caplog.at_level("INFO", logger="bff"):
-            stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
+            stream = await service.start(PAYLOAD, key=ACME_KEY, identity=ALICE, faults=NO_FAULTS, request_id="r1")
             clock.now = 100.25
             it = stream.__aiter__()
             await it.__anext__()  # first content frame -> first token
@@ -115,7 +115,7 @@ async def test_gauge_returns_to_zero_when_a_metric_op_raises(monkeypatch):
     service, reg, http, metrics = make_service(ok_response())
     monkeypatch.setattr(metrics, "llm_stream_outcomes", Boom())
     async with http:
-        stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
+        stream = await service.start(PAYLOAD, key=ACME_KEY, identity=ALICE, faults=NO_FAULTS, request_id="r1")
         frames = [f async for f in stream]
     assert frames[-1].strip() == b"data: [DONE]"
     assert reg.get_sample_value("llm_active_streams") == 0
@@ -126,7 +126,7 @@ async def test_client_abort_returns_gauge_to_zero_and_logs_client_aborted(caplog
     service, reg, http, _ = make_service(ok_response())
     async with http:
         with caplog.at_level("INFO", logger="bff"):
-            stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
+            stream = await service.start(PAYLOAD, key=ACME_KEY, identity=ALICE, faults=NO_FAULTS, request_id="r1")
             assert reg.get_sample_value("llm_active_streams") == 1
             it = stream.__aiter__()
             await it.__anext__()  # consume the first frame, then the client goes away
@@ -152,7 +152,7 @@ async def test_stream_that_never_starts_releases_gauge_and_logs_client_aborted(c
 
     async with http:
         with caplog.at_level("INFO", logger="bff"):
-            stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
+            stream = await service.start(PAYLOAD, key=ACME_KEY, identity=ALICE, faults=NO_FAULTS, request_id="r1")
             assert reg.get_sample_value("llm_active_streams") == 1
             response = ClosingStreamingResponse(stream, media_type=SSE_MEDIA_TYPE)
             with pytest.raises((ClientDisconnect, OSError)):
@@ -178,7 +178,7 @@ async def test_disconnect_before_first_frame_on_older_asgi_releases_gauge(caplog
 
     async with http:
         with caplog.at_level("INFO", logger="bff"):
-            stream = await service.start(PAYLOAD, faults=NO_FAULTS, request_id="r1")
+            stream = await service.start(PAYLOAD, key=ACME_KEY, identity=ALICE, faults=NO_FAULTS, request_id="r1")
             await ClosingStreamingResponse(stream, media_type=SSE_MEDIA_TYPE)(scope, receive, send)
     assert reg.get_sample_value("llm_active_streams") == 0
     ends = [r for r in caplog.records if r.getMessage() == "chat.stream_end"]

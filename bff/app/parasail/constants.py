@@ -7,9 +7,8 @@ import httpx
 MODELS_PATH = "/v1/models"
 CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
 
-# Local mock defaults (overridden by PARASAIL_BASE_URL / PARASAIL_API_KEY).
+# Local mock default (overridden by PARASAIL_BASE_URL).
 DEFAULT_BASE_URL = "http://localhost:3001"
-DEFAULT_API_KEY = "psk-mock-mockkey"
 
 # The read timeout doubles as the mid-stream stall detector.
 DEFAULT_TIMEOUT = httpx.Timeout(connect=5, read=30, write=10, pool=5)

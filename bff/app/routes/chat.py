@@ -4,7 +4,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..http_utils.constants import SSE_HEADERS, SSE_MEDIA_TYPE
-from .deps import ChatDep, FaultsDep, RequestIdDep
+from .deps import ChatDep, FaultsDep, IdentityDep, OrgKeyDep, RequestIdDep
 from .streaming import ClosingStreamingResponse
 
 CHAT_COMPLETIONS_ROUTE = "/api/chat/completions"
@@ -34,8 +34,17 @@ class ChatRequest(BaseModel):
 
 
 @router.post(CHAT_COMPLETIONS_ROUTE)
-async def chat_completions(body: ChatRequest, chat: ChatDep, faults: FaultsDep, request_id: RequestIdDep):
+async def chat_completions(
+    body: ChatRequest,
+    chat: ChatDep,
+    identity: IdentityDep,
+    key: OrgKeyDep,
+    faults: FaultsDep,
+    request_id: RequestIdDep,
+):
     # Started before the StreamingResponse so pre-stream errors become a JSON
     # envelope with the mapped status rather than a 200 SSE stream.
-    stream = await chat.start(body.model_dump(exclude_none=True), faults=faults, request_id=request_id)
+    stream = await chat.start(
+        body.model_dump(exclude_none=True), key=key, identity=identity, faults=faults, request_id=request_id
+    )
     return ClosingStreamingResponse(stream, media_type=SSE_MEDIA_TYPE, headers=SSE_HEADERS)

@@ -12,7 +12,7 @@ from app.obs.metrics import Metrics
 from app.chat.telemetry import finish_stream, model_label
 from app.obs.logging import LOGGER_NAME
 from app.obs.request_id import request_id_var
-from conftest import MODEL_70B
+from conftest import ACME_KEY, ALICE, MODEL_70B
 
 MODEL = MODEL_70B["id"]
 CHAT = {"model": MODEL, "messages": [{"role": "user", "content": "SECRET-PROMPT-123"}]}
@@ -141,3 +141,15 @@ def test_telemetry_failure_does_not_break_stream(make_client, caplog, monkeypatc
 def test_model_label_is_the_id_when_known_else_other():
     assert model_label(MODEL, known=True) == MODEL
     assert model_label("never-listed", known=False) == "other"
+
+
+def test_stream_end_logs_org_user_key(make_client, caplog):
+    client, _ = _client(make_client)
+    with caplog.at_level("DEBUG"):
+        client.post("/api/chat/completions", json=CHAT)
+    end = next(r for r in caplog.records if r.getMessage() == "chat.stream_end")
+    assert end.fields["org_id"] == str(ALICE.org_id)
+    assert end.fields["user_id"] == str(ALICE.user_id)
+    assert end.fields["key_id"] == str(ACME_KEY.key_id)
+    fmt = JsonFormatter()
+    assert not any("psk-test-secret" in fmt.format(r) for r in caplog.records)

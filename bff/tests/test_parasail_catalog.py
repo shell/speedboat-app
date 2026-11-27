@@ -1,7 +1,10 @@
+from uuid import uuid4
+
 import httpx
 import pytest
 
-from app.parasail import ModelCatalog, ParasailClient, Pricing
+from app.auth.identity import OrgKey
+from app.parasail import Catalogs, ModelCatalog, ParasailClient, Pricing
 from conftest import MODEL_70B
 
 MID = MODEL_70B["id"]
@@ -116,3 +119,28 @@ async def test_refresh_propagates_429_but_ensure_loaded_swallows_it(caplog):
         await cat.ensure_loaded()
     assert cat.knows(MID) is False
     assert any(r.getMessage() == "catalog.refresh_failed" for r in caplog.records)
+
+
+@pytest.mark.anyio
+async def test_catalogs_are_per_key():
+    seen = []
+
+    def h(req):
+        seen.append(req.headers["authorization"])
+        return httpx.Response(200, json={"data": [MODEL_70B]})
+
+    client = httpx.AsyncClient(base_url="http://upstream.test", transport=httpx.MockTransport(h))
+    models = []
+    catalogs = Catalogs(ParasailClient(client), on_model=models.append)
+    k1, k2 = OrgKey(uuid4(), "psk-one"), OrgKey(uuid4(), "psk-two")
+    assert catalogs.for_key(k1) is catalogs.for_key(k1)
+    assert catalogs.for_key(k1) is not catalogs.for_key(k2)
+    await catalogs.for_key(k1).ensure_loaded()
+    await catalogs.for_key(k2).ensure_loaded()
+    await catalogs.for_key(k1).ensure_loaded()  # cached
+    assert seen == ["Bearer psk-one", "Bearer psk-two"]
+    assert models == [MID, MID]  # on_model fires per model, per catalog
+    catalogs.drop(k1.key_id)
+    await catalogs.for_key(k1).ensure_loaded()
+    assert seen == ["Bearer psk-one", "Bearer psk-two", "Bearer psk-one"]
+    catalogs.drop(uuid4())  # unknown id is a no-op

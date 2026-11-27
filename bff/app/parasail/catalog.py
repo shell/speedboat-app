@@ -2,7 +2,9 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from uuid import UUID
 
+from ..auth.identity import OrgKey
 from ..errors import ApiError
 from ..obs.logging import log_event
 from .client import ParasailClient
@@ -40,7 +42,7 @@ class ModelCatalog:
         on_model: Callable[[str], None] | None = None,
     ):
         self._client = client
-        self._api_key = api_key  # temporary: Task 5 makes the catalog per-key
+        self._api_key = api_key
         self._on_model = on_model
         self._ttl_s = ttl_s
         self._clock = clock
@@ -82,3 +84,25 @@ class ModelCatalog:
 
     def pricing_for(self, model: str) -> Pricing | None:
         return self._pricing.get(model)
+
+
+class Catalogs:
+    """One ModelCatalog per org key (keyed by key_id), created on first use.
+
+    A catalog is bound to the secret it was created with, so rotating or revoking a key
+    must call drop(); the next for_key() then builds a fresh catalog.
+    """
+
+    def __init__(self, client: ParasailClient, *, on_model: Callable[[str], None] | None = None):
+        self._client = client
+        self._on_model = on_model
+        self._by_key: dict[UUID, ModelCatalog] = {}
+
+    def for_key(self, key: OrgKey) -> ModelCatalog:
+        catalog = self._by_key.get(key.key_id)
+        if catalog is None:
+            catalog = self._by_key[key.key_id] = ModelCatalog(self._client, key.secret, on_model=self._on_model)
+        return catalog
+
+    def drop(self, key_id: UUID) -> None:
+        self._by_key.pop(key_id, None)
