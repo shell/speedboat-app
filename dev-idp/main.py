@@ -17,6 +17,11 @@ from jwt.algorithms import RSAAlgorithm
 CODE_TTL = 60
 
 
+def secrets_match(a: object, b: str) -> bool:
+    # compare bytes: hmac.compare_digest raises TypeError on non-ASCII str
+    return hmac.compare_digest(str(a).encode(), b.encode())
+
+
 def create_app() -> FastAPI:
     client_id = os.getenv("DEV_IDP_CLIENT_ID", "client_dev")
     client_secret = os.getenv("DEV_IDP_CLIENT_SECRET", "sk_dev_secret")
@@ -111,9 +116,7 @@ def create_app() -> FastAPI:
             body = None
         if not isinstance(body, dict):
             return JSONResponse({"error": "invalid_request"}, status_code=400)
-        if body.get("client_id") != client_id or not hmac.compare_digest(
-            str(body.get("client_secret", "")), client_secret
-        ):
+        if body.get("client_id") != client_id or not secrets_match(body.get("client_secret", ""), client_secret):
             return JSONResponse({"error": "invalid_client"}, status_code=401)
         grant = body.get("grant_type")
         if grant == "authorization_code":
@@ -130,7 +133,7 @@ def create_app() -> FastAPI:
 
     @app.get("/organizations/{org_id}")
     def get_organization(org_id: str, authorization: str = Header(default="")):
-        if not hmac.compare_digest(authorization, f"Bearer {client_secret}"):
+        if not secrets_match(authorization, f"Bearer {client_secret}"):
             return JSONResponse({"error": "unauthorized"}, status_code=401)
         org = orgs.get(org_id)
         if not org:

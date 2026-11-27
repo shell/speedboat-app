@@ -38,12 +38,27 @@ carol@globex.test (globex, admin), nora@none.test (no org).
 
 ## Deltas from WorkOS
 
-- WorkOS docs confirmed: authenticate path/params/response fields, claim names, issuer format, JWKS path
-  (`/sso/jwks/<client_id>`), refresh-token rotation. Not confirmed from docs (the pages fetched did not
-  cover them): the authorize endpoint's exact params and the error body shape; Get Organization
-  was not fetched. The brief's shapes are used for these.
-- WorkOS user objects and responses carry many more fields (`object`, `email_verified`,
-  `authentication_method`, ...); dev-idp returns only what the BFF consumes.
+Sources: [get authorization URL](https://workos.com/docs/reference/user-management/authentication/get-authorization-url),
+[get organization](https://workos.com/docs/reference/organization/get), authenticate and access-token pages above.
+
+Confirmed identical: authorize path `GET /user_management/authorize` with `response_type=code`, `client_id`,
+`redirect_uri`, `provider=authkit`, `state` (state is echoed back with `code` on redirect); authenticate path,
+params and response fields; `GET /organizations/{id}` with `Authorization: Bearer <api key>`; claim names,
+issuer format and JWKS path; refresh-token rotation.
+
+Deltas:
+- Authorize errors: WorkOS redirects to `redirect_uri` with `error`/`error_description`. dev-idp returns 400
+  for an unregistered `redirect_uri` (never redirects to an unlisted URI) and for a wrong client_id.
+  WorkOS's `url`-returning wording refers to SDK helpers; the endpoint itself redirects in the browser.
+- Authenticate errors: the exact WorkOS error body is not on the reference page. WorkOS blog/CLI docs confirm
+  a 400 with `error: "invalid_grant"` for dead refresh tokens (and `invalid_request` for malformed input, e.g.
+  "Missing refresh token."). Branch on `error`, not the description text. dev-idp uses 400 `invalid_grant` /
+  `invalid_request`, 401 `invalid_client` for a wrong secret (the 401 is from the brief, unverified).
+- Get Organization: WorkOS returns the full object (`object`, `id`, `name`, `domains`, `metadata`,
+  `created_at`, `updated_at`, ...); dev-idp returns only `{id, name}`, the fields the BFF consumes.
+  A non-organization Bearer token is 401 here.
+- WorkOS user objects and responses carry more fields (`object`, `email_verified`, `authentication_method`, ...);
+  dev-idp returns only what the BFF consumes.
 - WorkOS access tokens also carry `client_id`, `roles`, `permissions`, `jti`, etc.; omitted here.
-- Real WorkOS allows PKCE (`code_verifier`) instead of `client_secret`; dev-idp always requires the secret.
-- The WorkOS authorize endpoint renders AuthKit's hosted login; dev-idp renders a user picker (`/dev/pick`).
+- WorkOS supports PKCE (`code_verifier`) instead of `client_secret`; dev-idp always requires the secret.
+- WorkOS authorize renders AuthKit's hosted login; dev-idp renders a user picker (`/dev/pick`).

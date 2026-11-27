@@ -131,3 +131,21 @@ def test_get_organization_requires_secret(client):
 
 def test_healthz(client):
     assert client.get("/healthz").status_code == 200
+
+
+def test_non_ascii_secret_is_401_not_500(client):
+    r = client.post("/user_management/authenticate",
+                    json={"client_id": "client_dev", "client_secret": "sécret\u2603",
+                          "grant_type": "authorization_code", "code": "x"})
+    assert r.status_code == 401
+    r = client.get("/organizations/org_acme", headers={"Authorization": "Bearer sécret".encode()})
+    assert r.status_code == 401
+
+
+def test_expired_code_is_rejected(client, monkeypatch):
+    code, _ = pick(client, "user_alice")
+    real = main.time.time()
+    monkeypatch.setattr(main.time, "time", lambda: real + main.CODE_TTL + 1)
+    r = auth(client, grant_type="authorization_code", code=code)
+    assert r.status_code == 400
+    assert r.json()["error"] == "invalid_grant"
