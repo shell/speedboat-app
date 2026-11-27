@@ -15,6 +15,7 @@ from .constants import (
     TRANSPORT_ERROR_STATUS,
 )
 from .errors import normalize_upstream_error, transport_error, unexpected_models_body
+from .stream import ChatStream
 
 
 class ParasailClient:
@@ -59,8 +60,8 @@ class ParasailClient:
             raise unexpected_models_body()
         return body
 
-    async def open_chat_stream(self, body: dict, *, simulate: int | None = None) -> httpx.Response:
-        """Open a streaming chat completion; the caller owns (and must close) the response.
+    async def open_chat_stream(self, body: dict, *, simulate: int | None = None) -> ChatStream:
+        """Open a streaming chat completion; the caller owns (and must aclose) the stream.
 
         `body` is the validated request (model, messages, sampling params); the
         client always streams and asks for usage on the final chunk. Non-2xx
@@ -81,7 +82,7 @@ class ParasailClient:
             raise transport_error()
         self._count(ENDPOINT_CHAT, str(resp.status_code))
         if resp.is_success:
-            return resp
+            return ChatStream(resp)
         try:
             content = await resp.aread()
         except httpx.TransportError:

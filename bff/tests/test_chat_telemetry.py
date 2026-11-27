@@ -5,8 +5,8 @@ import httpx
 import pytest
 from prometheus_client import CollectorRegistry
 
-from app.parasail import Pricing
 from app.chat.stream import StreamStats
+from app.parasail import Pricing, Usage
 from app.obs.logging import JsonFormatter
 from app.obs.metrics import Metrics
 from app.chat.telemetry import finish_stream
@@ -30,7 +30,7 @@ def m(reg):
 
 def stats(**kw):
     base = dict(started_at=10.0, first_token_at=10.2, chunks=7,
-                usage={"prompt_tokens": 10, "completion_tokens": 20}, outcome="completed")
+                usage=Usage(10, 20), outcome="completed")
     return StreamStats(MODEL, **{**base, **kw})
 
 

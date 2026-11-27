@@ -6,6 +6,7 @@ import pytest
 
 from app.chat.stream import StreamStats, relay_stream
 from app.http_utils.sse import SseParser
+from app.parasail import ChatStream, Usage
 
 USAGE = {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}
 
@@ -41,13 +42,13 @@ async def test_read_timeout_midstream_emits_error_event():
         yield frame(content("a"))
         raise httpx.ReadTimeout("slow")
 
-    upstream = httpx.Response(200, content=agen())
+    upstream = ChatStream(httpx.Response(200, content=agen()))
     gen, stats, finished = run(upstream)
     got = await collect(gen)
     err = json.loads(got[-1])["error"]
     assert err["type"] == "upstream_dropped" and err["request_id"] == "rid12345"
     assert stats.outcome == "upstream_dropped" and stats.error_type == "upstream_dropped"
-    assert stats.chunks == 1 and finished == [stats] and upstream.is_closed
+    assert stats.chunks == 1 and finished == [stats] and upstream._response.is_closed
 
 
 @pytest.mark.anyio
@@ -57,11 +58,11 @@ async def test_client_abort_marks_client_aborted_and_closes_upstream():
             yield frame(content(str(i)))
         yield frame("[DONE]")
 
-    upstream = httpx.Response(200, content=agen())
+    upstream = ChatStream(httpx.Response(200, content=agen()))
     gen, stats, finished = run(upstream)
     await gen.__anext__()
     await gen.aclose()
-    assert stats.outcome == "client_aborted" and upstream.is_closed and finished == [stats]
+    assert stats.outcome == "client_aborted" and upstream._response.is_closed and finished == [stats]
 
 
 @pytest.mark.anyio
@@ -71,13 +72,13 @@ async def test_drop_after_cuts_stream():
             yield frame(content(str(i)))
         yield frame("[DONE]")
 
-    upstream = httpx.Response(200, content=agen())
+    upstream = ChatStream(httpx.Response(200, content=agen()))
     gen, stats, finished = run(upstream, drop_after=2)
     got = await collect(gen)
     assert [json.loads(p) for p in got[:2]] == [content("0"), content("1")]
     assert len(got) == 3 and json.loads(got[2])["error"]["type"] == "upstream_dropped"
     assert stats.injected is True and stats.outcome == "upstream_dropped"
-    assert finished == [stats] and upstream.is_closed
+    assert finished == [stats] and upstream._response.is_closed
 
 
 @pytest.mark.anyio
@@ -94,13 +95,13 @@ async def test_ttft_and_usage_captured():
         yield frame({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": USAGE})
         yield frame("[DONE]")
 
-    upstream = httpx.Response(200, content=agen())
+    upstream = ChatStream(httpx.Response(200, content=agen()))
     gen, stats, finished = run(upstream, clock=lambda: now[0])
     got = await collect(gen)
     assert got[-1] == "[DONE]" and len(got) == 5
     assert stats.first_token_at == 2.0 and stats.chunks == 2
-    assert stats.usage == USAGE and stats.outcome == "completed" and stats.error_type is None
-    assert finished == [stats] and upstream.is_closed
+    assert stats.usage == Usage(5, 3) and stats.outcome == "completed" and stats.error_type is None
+    assert finished == [stats] and upstream._response.is_closed
 
 
 class HangingStream(httpx.AsyncByteStream):
@@ -123,7 +124,7 @@ class HangingStream(httpx.AsyncByteStream):
 @pytest.mark.anyio
 async def test_cancellation_midstream_is_client_aborted_and_close_is_shielded():
     stream = HangingStream()
-    upstream = httpx.Response(200, stream=stream)
+    upstream = ChatStream(httpx.Response(200, stream=stream))
     gen, stats, finished = run(upstream)
 
     async def consume():
@@ -144,11 +145,11 @@ async def test_abort_while_sending_done_keeps_completed():
     async def agen():
         yield frame("[DONE]")
 
-    upstream = httpx.Response(200, content=agen())
+    upstream = ChatStream(httpx.Response(200, content=agen()))
     gen, stats, finished = run(upstream)
     assert await gen.__anext__() == b"data: [DONE]\n\n"
     await gen.aclose()
-    assert stats.outcome == "completed" and finished == [stats] and upstream.is_closed
+    assert stats.outcome == "completed" and finished == [stats] and upstream._response.is_closed
 
 
 @pytest.mark.anyio
@@ -157,11 +158,11 @@ async def test_drop_after_zero_sends_only_error_event():
         yield frame(content("a"))
         yield frame("[DONE]")
 
-    upstream = httpx.Response(200, content=agen())
+    upstream = ChatStream(httpx.Response(200, content=agen()))
     gen, stats, finished = run(upstream, drop_after=0)
     got = await collect(gen)
     assert len(got) == 1 and json.loads(got[0])["error"]["type"] == "upstream_dropped"
-    assert stats.injected is True and stats.chunks == 0 and finished == [stats] and upstream.is_closed
+    assert stats.injected is True and stats.chunks == 0 and finished == [stats] and upstream._response.is_closed
 
 
 @pytest.mark.anyio
@@ -170,7 +171,7 @@ async def test_multiline_data_payload_reframed_per_line():
         yield b"data: line1\ndata: line2\n\n"
         yield frame("[DONE]")
 
-    upstream = httpx.Response(200, content=agen())
+    upstream = ChatStream(httpx.Response(200, content=agen()))
     gen, _, _ = run(upstream)
     chunks = [c async for c in gen]
     assert chunks[0] == b"data: line1\ndata: line2\n\n"
@@ -183,7 +184,7 @@ async def test_upstream_error_frame_is_normalized_and_stops():
         yield frame({"error": {"object": "error", "message": "engine overloaded", "type": "ServiceUnavailable", "code": 503}})
         yield frame("[DONE]")
 
-    upstream = httpx.Response(200, content=agen())
+    upstream = ChatStream(httpx.Response(200, content=agen()))
     gen, stats, finished = run(upstream)
     got = await collect(gen)
     assert len(got) == 2 and json.loads(got[0]) == content("a")
@@ -192,7 +193,7 @@ async def test_upstream_error_frame_is_normalized_and_stops():
     assert err["request_id"] == "rid12345" and err["retryable"] is True
     assert set(err) == {"type", "code", "message", "request_id", "retryable"}
     assert stats.outcome == "upstream_error" and stats.error_type == "upstream_unavailable"
-    assert finished == [stats] and upstream.is_closed
+    assert finished == [stats] and upstream._response.is_closed
 
 
 @pytest.mark.anyio
@@ -200,7 +201,7 @@ async def test_upstream_error_frame_with_client_error_code():
     async def agen():
         yield frame({"error": {"message": "context too long", "type": "BadRequestError", "code": 400}})
 
-    upstream = httpx.Response(200, content=agen())
+    upstream = ChatStream(httpx.Response(200, content=agen()))
     gen, stats, finished = run(upstream)
     got = await collect(gen)
     err = json.loads(got[0])["error"]
@@ -214,7 +215,7 @@ async def test_upstream_error_frame_without_code_is_upstream_unavailable():
     async def agen():
         yield frame({"error": {"message": "boom"}})
 
-    upstream = httpx.Response(200, content=agen())
+    upstream = ChatStream(httpx.Response(200, content=agen()))
     gen, stats, _ = run(upstream)
     got = await collect(gen)
     err = json.loads(got[0])["error"]
@@ -228,8 +229,8 @@ async def test_decoding_error_midstream_is_upstream_dropped():
         yield frame(content("a"))
         raise httpx.DecodingError("bad gzip")
 
-    upstream = httpx.Response(200, content=agen())
+    upstream = ChatStream(httpx.Response(200, content=agen()))
     gen, stats, finished = run(upstream)
     got = await collect(gen)
     assert json.loads(got[-1])["error"]["type"] == "upstream_dropped"
-    assert stats.outcome == "upstream_dropped" and finished == [stats] and upstream.is_closed
+    assert stats.outcome == "upstream_dropped" and finished == [stats] and upstream._response.is_closed
