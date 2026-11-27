@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { loadState, parsePersisted, safeWrite, serializeState } from "../../src/state/persist";
+import { LEGACY_STORAGE_KEY, dropLegacy, storageKeyFor, loadState, parsePersisted, safeWrite, serializeState } from "../../src/state/persist";
 import { reducer } from "../../src/state/reducer";
 import { newChat, type Chat, type PlaygroundState } from "../../src/state/types";
 
@@ -104,5 +104,23 @@ describe("parsePersisted", () => {
     expect(parsePersisted(JSON.stringify({ version: 1, state: { chats: [], activeChatId: null } }))).toBeNull();
     const s = st([chat("a", 5)], "a");
     expect(parsePersisted(serializeState(s))).toEqual(s);
+  });
+});
+
+describe("per-user keys", () => {
+  test("storageKeyFor is per user", () => {
+    expect(storageKeyFor("u1")).toBe("speedboat.playground.u1");
+    expect(storageKeyFor("u1")).not.toBe(storageKeyFor("u2"));
+  });
+
+  test("dropLegacy removes only the legacy key", () => {
+    const removed: string[] = [];
+    dropLegacy({ removeItem: (k) => void removed.push(k) });
+    expect(LEGACY_STORAGE_KEY).toBe("speedboat.playground");
+    expect(removed).toEqual(["speedboat.playground"]);
+  });
+
+  test("dropLegacy swallows storage errors", () => {
+    expect(() => dropLegacy({ removeItem: () => { throw new Error("blocked"); } })).not.toThrow();
   });
 });

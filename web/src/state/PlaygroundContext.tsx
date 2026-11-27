@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useRef, type Dispatch, type ReactNode } from "react";
 import { reducer } from "./reducer";
-import { loadState, safeWrite, serializeState, STORAGE_KEY } from "./persist";
+import { loadState, safeWrite, serializeState } from "./persist";
 import type { Action, Chat, PlaygroundState } from "./types";
 
 type Playground = { state: PlaygroundState; dispatch: Dispatch<Action>; activeChat: Chat };
@@ -18,37 +18,37 @@ function storage(): Storage | null {
   }
 }
 
-function init(): PlaygroundState {
+function init(storageKey: string): PlaygroundState {
   let raw: string | null = null;
   try {
-    raw = storage()?.getItem(STORAGE_KEY) ?? null;
+    raw = storage()?.getItem(storageKey) ?? null;
   } catch {
     raw = null;
   }
   return loadState(raw, { newId: () => crypto.randomUUID(), now: Date.now() });
 }
 
-function persist(s: PlaygroundState) {
+function persist(storageKey: string, s: PlaygroundState) {
   const st = storage();
-  if (st) safeWrite(st, STORAGE_KEY, serializeState(s));
+  if (st) safeWrite(st, storageKey, serializeState(s));
 }
 
-export function PlaygroundProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, undefined, init);
+export function PlaygroundProvider({ storageKey, children }: { storageKey: string; children: ReactNode }) {
+  const [state, dispatch] = useReducer(reducer, storageKey, init);
   const latest = useRef(state);
 
   useEffect(() => {
     latest.current = state;
-    const t = setTimeout(() => persist(state), PERSIST_DEBOUNCE_MS);
+    const t = setTimeout(() => persist(storageKey, state), PERSIST_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [state]);
+  }, [state, storageKey]);
 
   // Flush the pending debounce on reload/close so the last keystrokes survive.
   useEffect(() => {
-    const flush = () => persist(latest.current);
+    const flush = () => persist(storageKey, latest.current);
     window.addEventListener("pagehide", flush);
     return () => window.removeEventListener("pagehide", flush);
-  }, []);
+  }, [storageKey]);
 
   const activeChat = state.chats.find((c) => c.id === state.activeChatId) ?? null;
 

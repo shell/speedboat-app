@@ -42,6 +42,11 @@ export type ChatRequestBody = {
   stop?: string[];
   seed?: number;
 };
+export type Me = {
+  user: { id: string; email: string };
+  org: { id: string; name: string };
+  role: "admin" | "member";
+};
 export type Usage = { prompt_tokens: number; completion_tokens: number };
 
 type FetchOpts = { signal?: AbortSignal; fetchImpl?: typeof fetch };
@@ -66,7 +71,20 @@ function errorFromEnvelope(payload: unknown, headerId: string | null, fallbackId
   );
 }
 
+let onUnauthenticated: () => void = () => {};
+
+/** Called whenever an API response carries an `unauthenticated` error envelope. */
+export function setUnauthenticatedHandler(fn: () => void): void {
+  onUnauthenticated = fn;
+}
+
 async function errorFromResponse(res: Response, fallbackId: string): Promise<ApiError> {
+  const err = await parseError(res, fallbackId);
+  if (err.type === "unauthenticated") onUnauthenticated();
+  return err;
+}
+
+async function parseError(res: Response, fallbackId: string): Promise<ApiError> {
   const headerId = res.headers.get("X-Request-ID");
   let payload: unknown = null;
   try {
@@ -92,7 +110,7 @@ export async function fetchModels(opts: FetchOpts = {}): Promise<Model[]> {
   const rid = newRequestId();
   let res: Response;
   try {
-    res = await f("/api/models", { signal: opts.signal, headers: { "X-Request-ID": rid } });
+    res = await f("/api/models", { signal: opts.signal, headers: { "X-Request-ID": rid }, credentials: "same-origin" });
   } catch (e) {
     if (e instanceof TypeError) throw unreachable(rid);
     throw e;
@@ -106,6 +124,42 @@ export async function fetchModels(opts: FetchOpts = {}): Promise<Model[]> {
   }
   if (!body || !Array.isArray(body.data)) throw unreachable(res.headers.get("X-Request-ID") ?? rid);
   return body.data as Model[];
+}
+
+export async function fetchMe(opts: FetchOpts = {}): Promise<Me | null> {
+  const f = opts.fetchImpl ?? fetch;
+  const rid = newRequestId();
+  let res: Response;
+  try {
+    res = await f("/api/auth/me", { signal: opts.signal, headers: { "X-Request-ID": rid }, credentials: "same-origin" });
+  } catch (e) {
+    if (e instanceof TypeError) throw unreachable(rid);
+    throw e;
+  }
+  if (res.status === 401) return null;
+  if (!res.ok) throw await parseError(res, rid);
+  try {
+    const me = (await res.json()) as Me | null;
+    if (me?.user?.id && me.org && (me.role === "admin" || me.role === "member")) return me;
+  } catch {
+    // fall through
+  }
+  throw unreachable(res.headers.get("X-Request-ID") ?? rid);
+}
+
+export async function logout(opts: Pick<FetchOpts, "fetchImpl"> = {}): Promise<void> {
+  const rid = newRequestId();
+  let res: Response;
+  try {
+    res = await (opts.fetchImpl ?? fetch)("/api/auth/logout", {
+      method: "POST",
+      headers: { "X-Request-ID": rid },
+      credentials: "same-origin",
+    });
+  } catch {
+    throw unreachable(rid);
+  }
+  if (!res.ok) throw await parseError(res, rid);
 }
 
 export async function fetchConfig(opts: FetchOpts = {}): Promise<AppConfig> {
@@ -147,6 +201,7 @@ export async function streamChat(
     try {
       res = await (opts.fetchImpl ?? fetch)("/api/chat/completions", {
         method: "POST",
+        credentials: "same-origin",
         headers,
         body: JSON.stringify(body),
         signal: opts.signal,

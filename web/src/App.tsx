@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Faults } from "./lib/api";
+import type { Faults, Me } from "./lib/api";
 import { useConfig } from "./hooks/useConfig";
 import { useModels } from "./hooks/useModels";
 import { useRunner } from "./hooks/useRunner";
@@ -21,15 +21,15 @@ function isEditable(t: EventTarget | null): boolean {
   return t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT";
 }
 
-export default function App() {
+export default function App({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   return (
     <ToastProvider>
-      <AppView />
+      <AppView me={me} onSignOut={onSignOut} />
     </ToastProvider>
   );
 }
 
-function AppView() {
+function AppView({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const { state, activeChat, dispatch } = usePlayground();
   const models = useModels();
   const config = useConfig();
@@ -130,7 +130,7 @@ function AppView() {
         }}
       />
       <main className="main">
-        <Header models={models} />
+        <Header models={models} me={me} onSignOut={onSignOut} onOpenKey={() => {}} />
         {shareInvalid && (
           <div className="share-banner" role="status">
             <p>This share link is invalid or incomplete.</p>

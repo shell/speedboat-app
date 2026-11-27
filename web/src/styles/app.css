@@ -1212,3 +1212,67 @@ textarea::placeholder {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- Identity / sign-in ---------- */
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.identity-text {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: var(--body-sm);
+}
+
+@media (max-width: 900px) {
+  .identity-text {
+    display: none;
+  }
+}
+
+.signin {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: var(--space-4);
+  background: var(--bg-canvas);
+}
+
+.signin-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  width: min(22rem, 100%);
+  padding: var(--space-6);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  text-align: center;
+}
+
+.signin-title {
+  margin: 0;
+  font-size: var(--heading-md);
+  line-height: var(--heading-md-lh);
+  font-weight: 600;
+}
+
+.signin-sub,
+.signin-error {
+  margin: 0;
+  font-size: var(--body-md);
+  color: var(--text-secondary);
+}
+
+.signin-error {
+  color: var(--state-danger);
+}

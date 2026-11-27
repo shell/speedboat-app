@@ -1,14 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App";
-import { PlaygroundProvider } from "./state/PlaygroundContext";
+import { AuthGate } from "./components/AuthGate";
 import "./styles/tokens.css";
 import "./styles/app.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <PlaygroundProvider>
-      <App />
-    </PlaygroundProvider>
+    <AuthGate />
   </StrictMode>,
 );

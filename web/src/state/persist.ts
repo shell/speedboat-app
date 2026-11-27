@@ -1,6 +1,16 @@
 import { DEFAULT_PARAMS, newChat, type Chat, type Params, type PlaygroundState, type Turn, type Variant } from "./types";
 
-export const STORAGE_KEY = "speedboat.playground";
+export const LEGACY_STORAGE_KEY = "speedboat.playground";
+export const storageKeyFor = (userId: string): string => `speedboat.playground.${userId}`;
+
+/** Remove the pre-auth shared history key. Never touches per-user keys. */
+export function dropLegacy(storage: Pick<Storage, "removeItem">): void {
+  try {
+    storage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // blocked storage
+  }
+}
 export const SCHEMA_VERSION = 1;
 export const MAX_CHATS = 50;
 

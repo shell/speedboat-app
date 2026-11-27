@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ApiError, fetchConfig, fetchModels, newRequestId, streamChat, toShape } from "../../src/lib/api";
+import { ApiError, fetchConfig, fetchMe, fetchModels, logout, newRequestId, setUnauthenticatedHandler, streamChat, toShape } from "../../src/lib/api";
 import type { ChatRequestBody } from "../../src/lib/api";
 
 const enc = new TextEncoder();
@@ -243,4 +243,57 @@ test("non-json 413 is request_too_large and not retryable", async () => {
   expect(e.code).toBe(413);
   expect(e.retryable).toBe(false);
   expect(e.requestId).toBe("rid-1");
+});
+
+const ME = { user: { id: "u1", email: "a@x.io" }, org: { id: "o1", name: "Acme" }, role: "admin" };
+const unauth = () =>
+  new Response(JSON.stringify({ error: { type: "unauthenticated", code: 401, message: "Sign in", request_id: "r", retryable: false } }), {
+    status: 401,
+  });
+
+test("fetchMe parses 200 and returns null on 401", async () => {
+  const ok = (async () => new Response(JSON.stringify(ME))) as unknown as typeof fetch;
+  expect(await fetchMe({ fetchImpl: ok })).toEqual(ME);
+  const no = (async () => unauth()) as unknown as typeof fetch;
+  expect(await fetchMe({ fetchImpl: no })).toBeNull();
+  const bad = (async () => new Response("<html/>", { status: 502 })) as unknown as typeof fetch;
+  await expect(fetchMe({ fetchImpl: bad })).rejects.toBeInstanceOf(ApiError);
+});
+
+test("unauthenticated handler fires on a 401 envelope from fetchModels", async () => {
+  let n = 0;
+  setUnauthenticatedHandler(() => n++);
+  const no = (async () => unauth()) as unknown as typeof fetch;
+  await expect(fetchModels({ fetchImpl: no })).rejects.toBeInstanceOf(ApiError);
+  expect(n).toBe(1);
+  const other = (async () => new Response("<html/>", { status: 502 })) as unknown as typeof fetch;
+  await fetchModels({ fetchImpl: other }).catch(() => {});
+  expect(n).toBe(1);
+  setUnauthenticatedHandler(() => {});
+});
+
+test("logout POSTs same-origin and resolves on 204", async () => {
+  let init: RequestInit | undefined;
+  let url = "";
+  const f = (async (u: string, i: RequestInit) => {
+    url = u;
+    init = i;
+    return new Response(null, { status: 204 });
+  }) as unknown as typeof fetch;
+  await logout({ fetchImpl: f });
+  expect(url).toBe("/api/auth/logout");
+  expect(init?.method).toBe("POST");
+  expect(init?.credentials).toBe("same-origin");
+});
+
+test("streamChat sends credentials same-origin", async () => {
+  let init: RequestInit | undefined;
+  const f = (async (_u: string, i: RequestInit) => {
+    init = i;
+    return new Response("data: [DONE]\n\n");
+  }) as unknown as typeof fetch;
+  await streamChat({ model: "m", messages: [], temperature: 1, top_p: 1, max_tokens: 1 }, {
+    requestId: "r", signal: new AbortController().signal, onDelta: () => {}, fetchImpl: f,
+  });
+  expect(init?.credentials).toBe("same-origin");
 });
