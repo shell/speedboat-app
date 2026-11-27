@@ -34,11 +34,13 @@ class ModelCatalog:
     def __init__(
         self,
         client: ParasailClient,
+        api_key: str,
         ttl_s: float = CATALOG_TTL_S,
         clock: Callable[[], float] = time.monotonic,
         on_model: Callable[[str], None] | None = None,
     ):
         self._client = client
+        self._api_key = api_key  # temporary: Task 5 makes the catalog per-key
         self._on_model = on_model
         self._ttl_s = ttl_s
         self._clock = clock
@@ -59,7 +61,7 @@ class ModelCatalog:
 
     async def refresh(self, *, simulate: int | None = None) -> dict:
         """Fetch and ingest the model list; return the upstream body unchanged. Errors propagate (the models route needs the upstream status)."""
-        body = await self._client.get_models(simulate=simulate)
+        body = await self._client.get_models(api_key=self._api_key, simulate=simulate)
         self._ingest(body["data"])
         return body
 

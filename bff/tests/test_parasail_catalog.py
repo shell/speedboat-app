@@ -9,8 +9,8 @@ MID = MODEL_70B["id"]
 
 def build(handler, clock=lambda: 0.0):
     client = httpx.AsyncClient(base_url="http://upstream.test", transport=httpx.MockTransport(handler))
-    up = ParasailClient(client, "psk-test-secret")
-    return ModelCatalog(up, clock=clock)
+    up = ParasailClient(client)
+    return ModelCatalog(up, "psk-test-secret", clock=clock)
 
 
 @pytest.mark.anyio

@@ -25,13 +25,12 @@ ResultHook = Callable[[str, str], None]
 
 
 class ParasailClient:
-    """Calls the Parasail API with the server-held key; every failure surfaces as an ApiError."""
+    """Calls the Parasail API with a per-call API key; every failure surfaces as an ApiError."""
 
     @classmethod
     def create(
         cls,
         base_url: str,
-        api_key: str,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         request_id: Callable[[], str | None] = lambda: None,
@@ -43,7 +42,7 @@ class ParasailClient:
         http = httpx.AsyncClient(
             base_url=base_url, transport=transport, timeout=DEFAULT_TIMEOUT, limits=DEFAULT_LIMITS
         )
-        return cls(http, api_key, request_id=request_id, on_result=on_result)
+        return cls(http, request_id=request_id, on_result=on_result)
 
     async def aclose(self) -> None:
         """Close the underlying HTTP client."""
@@ -52,18 +51,16 @@ class ParasailClient:
     def __init__(
         self,
         client: httpx.AsyncClient,
-        api_key: str,
         *,
         request_id: Callable[[], str | None] = lambda: None,
         on_result: ResultHook = lambda endpoint, status: None,
     ) -> None:
         self._client = client
-        self._api_key = api_key
         self._request_id = request_id
         self._on_result = on_result
 
-    def _headers(self) -> dict[str, str]:
-        headers = bearer_auth(self._api_key)
+    def _headers(self, api_key: str) -> dict[str, str]:
+        headers = bearer_auth(api_key)
         rid = self._request_id()
         if rid:
             headers[REQUEST_ID_HEADER] = rid
@@ -99,9 +96,9 @@ class ParasailClient:
             await resp.aclose()
         raise normalize_upstream_error(resp.status_code, content)
 
-    async def get_models(self, *, simulate: int | None = None) -> dict:
+    async def get_models(self, *, api_key: str, simulate: int | None = None) -> dict:
         request = self._client.build_request(
-            "GET", MODELS_PATH, headers=self._headers(), params=self._params(simulate)
+            "GET", MODELS_PATH, headers=self._headers(api_key), params=self._params(simulate)
         )
         resp = await self._send(ENDPOINT_MODELS, request, stream=False)
         try:
@@ -112,7 +109,7 @@ class ParasailClient:
             raise unexpected_models_body()
         return body
 
-    async def open_chat_stream(self, body: dict, *, simulate: int | None = None) -> ChatStream:
+    async def open_chat_stream(self, body: dict, *, api_key: str, simulate: int | None = None) -> ChatStream:
         """Open a streaming chat completion; the caller owns (and must aclose) the stream.
 
         `body` is the validated request (model, messages, sampling params); the
@@ -124,7 +121,7 @@ class ParasailClient:
             "POST",
             CHAT_COMPLETIONS_PATH,
             json={**body, "stream": True, "stream_options": STREAM_OPTIONS},
-            headers={**self._headers(), ACCEPT_HEADER: SSE_MEDIA_TYPE},
+            headers={**self._headers(api_key), ACCEPT_HEADER: SSE_MEDIA_TYPE},
             params=self._params(simulate),
         )
         return ChatStream(await self._send(ENDPOINT_CHAT, request, stream=True))

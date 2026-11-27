@@ -43,8 +43,10 @@ def _error_type(parsed) -> str | None:
 
 def normalize_upstream_error(status: int, body: bytes) -> ApiError:
     parsed = _parse(body)
-    if status in (401, 403):
-        return ApiError(ErrorType.UPSTREAM_UNAUTHORIZED, 502, "Upstream rejected the server's API key.", False)
+    if status == 401:
+        return ApiError(ErrorType.ORG_KEY_REJECTED, 502, "Parasail rejected your organization's API key.", False)
+    if status == 403:
+        return ApiError(ErrorType.MODEL_NOT_AVAILABLE, 403, "Your organization's API key can't use this model.", False)
     if status == 404:
         if _error_type(parsed) == "model_not_found":
             return ApiError(ErrorType.MODEL_NOT_FOUND, 404, _message(parsed, body), False)

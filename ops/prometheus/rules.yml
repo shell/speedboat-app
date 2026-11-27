@@ -38,10 +38,10 @@ groups:
           severity: page
         annotations:
           summary: "Over 5% of streams end in upstream drop or error: check llm_stream_outcomes_total by outcome and upstream connectivity."
-      - alert: UpstreamUnauthorized
-        expr: increase(upstream_requests_total{status=~"401|403"}[5m]) > 0
+      - alert: OrgKeyRejected
+        expr: increase(upstream_requests_total{status="401"}[5m]) > 0
         for: 0m
         labels:
-          severity: page
+          severity: ticket
         annotations:
-          summary: "Upstream returned 401/403: check that PARASAIL_API_KEY is valid and not revoked."
+          summary: "Parasail rejected an org's API key (401): the org's admin needs to replace it; check chat.stream_end / http.request logs by org_id."

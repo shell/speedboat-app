@@ -29,14 +29,13 @@ def create_app(
     metrics = Metrics(registry)
     parasail = ParasailClient.create(
         settings.parasail_base_url,
-        settings.parasail_api_key,
         transport=transport,
         request_id=request_id_var.get,
         on_result=upstream_result_counter(metrics, ENDPOINTS, TRACKED_STATUSES),
     )
-    catalog = ModelCatalog(parasail, on_model=lambda model: init_outcome_series(metrics, model))
+    catalog = ModelCatalog(parasail, settings.parasail_api_key, on_model=lambda model: init_outcome_series(metrics, model))
     init_outcome_series(metrics, OTHER_LABEL)
-    chat = ChatService(parasail=parasail, catalog=catalog, metrics=metrics)
+    chat = ChatService(parasail=parasail, catalog=catalog, metrics=metrics, api_key=settings.parasail_api_key)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

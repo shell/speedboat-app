@@ -41,9 +41,9 @@ def make_service(chat_response: httpx.Response, clock=None):
     registry = CollectorRegistry()
     metrics = Metrics(registry)
     http_client = httpx.AsyncClient(base_url="http://upstream.test", transport=httpx.MockTransport(handler))
-    parasail = ParasailClient(http_client, "psk-test")
+    parasail = ParasailClient(http_client)
     kwargs = {"clock": clock} if clock is not None else {}
-    service = ChatService(parasail=parasail, catalog=ModelCatalog(parasail), metrics=metrics, **kwargs)
+    service = ChatService(parasail=parasail, catalog=ModelCatalog(parasail, "psk-test"), metrics=metrics, api_key="psk-test", **kwargs)
     return service, registry, http_client, metrics
 
 

@@ -16,21 +16,31 @@ tests:
         values: "0+5x11"
     alert_rule_test:
       - eval_time: 2m
-        alertname: UpstreamUnauthorized
+        alertname: OrgKeyRejected
         exp_alerts: []
       - eval_time: 4m
-        alertname: UpstreamUnauthorized
+        alertname: OrgKeyRejected
         exp_alerts:
           - exp_labels:
-              severity: page
+              severity: ticket
               job: bff
               endpoint: chat
               status: "401"
             exp_annotations:
-              summary: "Upstream returned 401/403: check that PARASAIL_API_KEY is valid and not revoked."
+              summary: "Parasail rejected an org's API key (401): the org's admin needs to replace it; check chat.stream_end / http.request logs by org_id."
       # Once the 401 is older than the 5m window the alert resolves.
       - eval_time: 10m
-        alertname: UpstreamUnauthorized
+        alertname: OrgKeyRejected
+        exp_alerts: []
+
+  # 403 (model not available to the org's key) is not a key problem and never fires.
+  - interval: 1m
+    input_series:
+      - series: 'upstream_requests_total{job="bff", endpoint="chat", status="403"}'
+        values: "0 0 0 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: OrgKeyRejected
         exp_alerts: []
 
   # A series that only ever sits at 0 never fires.
@@ -40,5 +50,5 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 8m
-        alertname: UpstreamUnauthorized
+        alertname: OrgKeyRejected
         exp_alerts: []

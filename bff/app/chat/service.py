@@ -19,11 +19,13 @@ class ChatService:
         parasail: ParasailClient,
         catalog: ModelCatalog,
         metrics: Metrics,
+        api_key: str,  # temporary: Task 5 passes the org key per call
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._parasail = parasail
         self._catalog = catalog
         self._metrics = metrics
+        self._api_key = api_key
         self._clock = clock
 
     async def start(self, payload: dict, *, faults: Faults, request_id: str) -> RelayStream:
@@ -38,7 +40,7 @@ class ChatService:
         # Built before opening upstream so a failure here cannot leak the response.
         stats = StreamStats(model_label=model_label(model, known=self._catalog.knows(model)), started_at=started_at)
         pricing = self._catalog.pricing_for(model)
-        stream = await self._parasail.open_chat_stream(payload, simulate=faults.simulate)
+        stream = await self._parasail.open_chat_stream(payload, api_key=self._api_key, simulate=faults.simulate)
         self._metrics.llm_active_streams.inc()
         return RelayStream(
             stream,
