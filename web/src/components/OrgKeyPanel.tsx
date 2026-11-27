@@ -35,6 +35,7 @@ export function OrgKeyPanel({ me, open, onClose, triggerRef, onChanged }: Props)
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const inflight = useRef(false);
   const isAdmin = me.role === "admin";
 
   const close = () => {
@@ -70,18 +71,21 @@ export function OrgKeyPanel({ me, open, onClose, triggerRef, onChanged }: Props)
         onClose();
       }
     };
-    // Document-level so Esc works even when a disabled button dropped focus to <body>.
+    // Window capture phase: runs before App's document-level Esc-to-stop-stream handler and
+    // stopImmediatePropagation keeps it from firing, so Esc closes only the panel. Also works
+    // when a disabled button dropped focus to <body>.
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        e.stopPropagation();
+        e.preventDefault();
+        e.stopImmediatePropagation();
         closeRef.current();
       }
     };
     document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [open, onClose, triggerRef]);
 
@@ -100,6 +104,8 @@ export function OrgKeyPanel({ me, open, onClose, triggerRef, onChanged }: Props)
       setFormError("Enter a name and a key.");
       return;
     }
+    if (inflight.current) return;
+    inflight.current = true;
     setBusy(true);
     setFormError(null);
     try {
@@ -112,11 +118,14 @@ export function OrgKeyPanel({ me, open, onClose, triggerRef, onChanged }: Props)
     } catch (e) {
       setFormError(errMessage(e));
     } finally {
+      inflight.current = false;
       setBusy(false);
     }
   };
 
   const revoke = async () => {
+    if (inflight.current) return;
+    inflight.current = true;
     setBusy(true);
     setFormError(null);
     try {
@@ -127,6 +136,7 @@ export function OrgKeyPanel({ me, open, onClose, triggerRef, onChanged }: Props)
     } catch (e) {
       setFormError(errMessage(e));
     } finally {
+      inflight.current = false;
       setBusy(false);
     }
   };
