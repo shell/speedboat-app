@@ -67,3 +67,30 @@ async def test_request_id_header_absent_when_none():
 
     await make(handler, request_id=lambda: None).get_models()
     assert "X-Request-ID" not in seen[0]
+
+
+class _FailingBody(httpx.AsyncByteStream):
+    async def __aiter__(self):
+        raise httpx.ReadError("connection dropped mid-body")
+        yield b""  # pragma: no cover
+
+
+@pytest.mark.anyio
+async def test_chat_error_body_read_failure_is_unreachable_and_reported_once():
+    results = []
+    client = make(lambda r: httpx.Response(500, stream=_FailingBody()), results=results)
+    with pytest.raises(ApiError) as exc:
+        await client.open_chat_stream({"model": "m", "messages": []})
+    assert exc.value.type == "upstream_unreachable"
+    assert results == [("chat", "500")]
+
+
+@pytest.mark.anyio
+async def test_models_json_error_body_maps_and_reports_once():
+    results = []
+    body = {"detail": {"error": {"type": "model_not_found", "message": "no such model"}}}
+    client = make(lambda r: httpx.Response(404, json=body), results=results)
+    with pytest.raises(ApiError) as exc:
+        await client.get_models()
+    assert exc.value.type == "model_not_found"
+    assert results == [("models", "404")]

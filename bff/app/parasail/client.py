@@ -46,15 +46,33 @@ class ParasailClient:
     def _params(simulate: int | None) -> dict | None:
         return {SIMULATE_QUERY_PARAM: simulate} if simulate is not None else None
 
-    async def get_models(self, *, simulate: int | None = None) -> dict:
+    async def _send(self, endpoint: str, request: httpx.Request, *, stream: bool) -> httpx.Response:
+        """Send one request; report its result; return a 2xx response or raise a normalized ApiError.
+
+        Non-2xx responses are read (a transport error while reading -> transport_error()), closed and
+        raised via normalize_upstream_error. A streamed 2xx response is returned open; the caller owns it.
+        """
         try:
-            resp = await self._client.get(MODELS_PATH, headers=self._headers(), params=self._params(simulate))
+            resp = await self._client.send(request, stream=stream)
         except httpx.TransportError:
-            self._on_result(ENDPOINT_MODELS, TRANSPORT_ERROR_STATUS)
+            self._on_result(endpoint, TRANSPORT_ERROR_STATUS)
             raise transport_error()
-        self._on_result(ENDPOINT_MODELS, str(resp.status_code))
-        if not resp.is_success:
-            raise normalize_upstream_error(resp.status_code, resp.content)
+        self._on_result(endpoint, str(resp.status_code))
+        if resp.is_success:
+            return resp
+        try:
+            content = await resp.aread()
+        except httpx.TransportError:
+            raise transport_error()
+        finally:
+            await resp.aclose()
+        raise normalize_upstream_error(resp.status_code, content)
+
+    async def get_models(self, *, simulate: int | None = None) -> dict:
+        request = self._client.build_request(
+            "GET", MODELS_PATH, headers=self._headers(), params=self._params(simulate)
+        )
+        resp = await self._send(ENDPOINT_MODELS, request, stream=False)
         try:
             body = resp.json()
         except ValueError:
@@ -78,18 +96,4 @@ class ParasailClient:
             headers={**self._headers(), ACCEPT_HEADER: SSE_MEDIA_TYPE},
             params=self._params(simulate),
         )
-        try:
-            resp = await self._client.send(request, stream=True)
-        except httpx.TransportError:
-            self._on_result(ENDPOINT_CHAT, TRANSPORT_ERROR_STATUS)
-            raise transport_error()
-        self._on_result(ENDPOINT_CHAT, str(resp.status_code))
-        if resp.is_success:
-            return ChatStream(resp)
-        try:
-            content = await resp.aread()
-        except httpx.TransportError:
-            raise transport_error()
-        finally:
-            await resp.aclose()
-        raise normalize_upstream_error(resp.status_code, content)
+        return ChatStream(await self._send(ENDPOINT_CHAT, request, stream=True))
