@@ -49,3 +49,6 @@ def make_client():
     yield _make
     for c in stack:
         c.__exit__(None, None, None)
+
+
+from tests.db_fixtures import app_dsn, app_pool, migrated_db, owner_dsn  # noqa: E402,F401
