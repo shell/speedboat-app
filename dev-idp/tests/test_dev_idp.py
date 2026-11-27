@@ -149,3 +149,11 @@ def test_expired_code_is_rejected(client, monkeypatch):
     r = auth(client, grant_type="authorization_code", code=code)
     assert r.status_code == 400
     assert r.json()["error"] == "invalid_grant"
+
+
+def test_lone_surrogate_secret_is_401(client):
+    r = client.post("/user_management/authenticate",
+                    content='{"client_id":"client_dev","client_secret":"\\ud800",'
+                            '"grant_type":"authorization_code","code":"x"}',
+                    headers={"content-type": "application/json"})
+    assert r.status_code == 401

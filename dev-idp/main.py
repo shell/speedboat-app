@@ -18,8 +18,9 @@ CODE_TTL = 60
 
 
 def secrets_match(a: object, b: str) -> bool:
-    # compare bytes: hmac.compare_digest raises TypeError on non-ASCII str
-    return hmac.compare_digest(str(a).encode(), b.encode())
+    # compare bytes: hmac.compare_digest raises TypeError on non-ASCII str;
+    # surrogatepass keeps this total for lone surrogates from json.loads
+    return hmac.compare_digest(str(a).encode(errors="surrogatepass"), b.encode(errors="surrogatepass"))
 
 
 def create_app() -> FastAPI:

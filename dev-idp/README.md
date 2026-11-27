@@ -50,10 +50,14 @@ Deltas:
 - Authorize errors: WorkOS redirects to `redirect_uri` with `error`/`error_description`. dev-idp returns 400
   for an unregistered `redirect_uri` (never redirects to an unlisted URI) and for a wrong client_id.
   WorkOS's `url`-returning wording refers to SDK helpers; the endpoint itself redirects in the browser.
-- Authenticate errors: the exact WorkOS error body is not on the reference page. WorkOS blog/CLI docs confirm
-  a 400 with `error: "invalid_grant"` for dead refresh tokens (and `invalid_request` for malformed input, e.g.
-  "Missing refresh token."). Branch on `error`, not the description text. dev-idp uses 400 `invalid_grant` /
-  `invalid_request`, 401 `invalid_client` for a wrong secret (the 401 is from the brief, unverified).
+- Authenticate errors: undocumented by WorkOS. The reference pages
+  ([authentication](https://workos.com/docs/reference/authkit/authentication),
+  [authorize](https://workos.com/docs/reference/user-management/authentication/get-authorization-url);
+  `/authentication/errors` just redirects to the former) give no error schema or status for a bad
+  `client_secret`; no consolidated error-code list exists. WorkOS's blog and CLI-auth docs show 400
+  `{"error":"invalid_grant"}` for dead refresh tokens/codes and `invalid_request` (e.g. "Missing refresh
+  token.") for malformed input; its SDKs map 401 to an authentication error. dev-idp uses 400 `invalid_grant`,
+  400 `invalid_request`, and 401 `invalid_client` for a wrong secret. Branch on `error`, not the description.
 - Get Organization: WorkOS returns the full object (`object`, `id`, `name`, `domains`, `metadata`,
   `created_at`, `updated_at`, ...); dev-idp returns only `{id, name}`, the fields the BFF consumes.
   A non-organization Bearer token is 401 here.
