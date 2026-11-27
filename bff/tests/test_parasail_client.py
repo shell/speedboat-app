@@ -1,0 +1,69 @@
+import httpx
+import pytest
+
+from app.errors import ApiError
+from app.parasail import ParasailClient
+
+
+def make(handler, *, request_id=None, results=None):
+    http = httpx.AsyncClient(base_url="http://upstream.test", transport=httpx.MockTransport(handler))
+    kwargs = {}
+    if request_id is not None:
+        kwargs["request_id"] = request_id
+    if results is not None:
+        kwargs["on_result"] = lambda endpoint, status: results.append((endpoint, status))
+    return ParasailClient(http, "psk-test-secret", **kwargs)
+
+
+@pytest.mark.anyio
+async def test_models_success_reports_200():
+    results = []
+    client = make(lambda r: httpx.Response(200, json={"data": []}), results=results)
+    await client.get_models()
+    assert results == [("models", "200")]
+
+
+@pytest.mark.anyio
+async def test_models_429_reports_429():
+    results = []
+    client = make(lambda r: httpx.Response(429, json={}), results=results)
+    with pytest.raises(ApiError):
+        await client.get_models()
+    assert results == [("models", "429")]
+
+
+@pytest.mark.anyio
+async def test_chat_transport_error_reports_error():
+    def handler(request):
+        raise httpx.ConnectError("boom")
+
+    results = []
+    client = make(handler, results=results)
+    with pytest.raises(ApiError):
+        await client.open_chat_stream({"model": "m", "messages": []})
+    assert results == [("chat", "error")]
+
+
+@pytest.mark.anyio
+async def test_request_id_header_forwarded_when_present():
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers)
+        return httpx.Response(200, json={"data": []})
+
+    await make(handler, request_id=lambda: "rid-1").get_models()
+    assert seen[0]["X-Request-ID"] == "rid-1"
+    assert seen[0]["Authorization"] == "Bearer psk-test-secret"
+
+
+@pytest.mark.anyio
+async def test_request_id_header_absent_when_none():
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers)
+        return httpx.Response(200, json={"data": []})
+
+    await make(handler, request_id=lambda: None).get_models()
+    assert "X-Request-ID" not in seen[0]

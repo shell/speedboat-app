@@ -21,6 +21,7 @@ SIMULATE_QUERY_PARAM = "_simulate"
 # at 0 so alerts see the first 401/429/5xx as a 0 -> 1 step.
 ENDPOINT_MODELS = "models"
 ENDPOINT_CHAT = "chat"
+ENDPOINTS = (ENDPOINT_MODELS, ENDPOINT_CHAT)
 TRANSPORT_ERROR_STATUS = "error"
 TRACKED_STATUSES = ("200", "401", "403", "404", "429", "500", "502", "503", "504", TRANSPORT_ERROR_STATUS)
 

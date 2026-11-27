@@ -2,9 +2,11 @@
 
 from .catalog import ModelCatalog, Pricing
 from .client import ParasailClient
+from .constants import ENDPOINTS, TRACKED_STATUSES
 from .stream import ChatStream, Chunk, Done, StreamError, StreamEvent, Usage
 
 __all__ = [
+    "ENDPOINTS",
     "ChatStream",
     "Chunk",
     "Done",
@@ -13,5 +15,6 @@ __all__ = [
     "Pricing",
     "StreamError",
     "StreamEvent",
+    "TRACKED_STATUSES",
     "Usage",
 ]

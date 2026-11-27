@@ -1,9 +1,9 @@
+from collections.abc import Callable
+
 import httpx
 
 from ..http_utils.constants import ACCEPT_HEADER, REQUEST_ID_HEADER, SSE_MEDIA_TYPE
 from ..http_utils.misc import bearer_auth
-from ..obs.metrics import Metrics
-from ..obs.request_id import request_id_var
 from .constants import (
     CHAT_COMPLETIONS_PATH,
     ENDPOINT_CHAT,
@@ -11,27 +11,33 @@ from .constants import (
     MODELS_PATH,
     SIMULATE_QUERY_PARAM,
     STREAM_OPTIONS,
-    TRACKED_STATUSES,
     TRANSPORT_ERROR_STATUS,
 )
 from .errors import normalize_upstream_error, transport_error, unexpected_models_body
 from .stream import ChatStream
 
+ResultHook = Callable[[str, str], None]  # (endpoint label, status label)
+
 
 class ParasailClient:
     """Calls the Parasail API with the server-held key; every failure surfaces as an ApiError."""
 
-    def __init__(self, client: httpx.AsyncClient, api_key: str, metrics: Metrics):
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        api_key: str,
+        *,
+        request_id: Callable[[], str | None] = lambda: None,
+        on_result: ResultHook = lambda endpoint, status: None,
+    ) -> None:
         self._client = client
         self._api_key = api_key
-        self._metrics = metrics
-        for endpoint in (ENDPOINT_MODELS, ENDPOINT_CHAT):
-            for status in TRACKED_STATUSES:
-                metrics.upstream_requests.labels(endpoint=endpoint, status=status)
+        self._request_id = request_id
+        self._on_result = on_result
 
     def _headers(self) -> dict[str, str]:
         headers = bearer_auth(self._api_key)
-        rid = request_id_var.get()
+        rid = self._request_id()
         if rid:
             headers[REQUEST_ID_HEADER] = rid
         return headers
@@ -40,16 +46,13 @@ class ParasailClient:
     def _params(simulate: int | None) -> dict | None:
         return {SIMULATE_QUERY_PARAM: simulate} if simulate is not None else None
 
-    def _count(self, endpoint: str, status: str) -> None:
-        self._metrics.upstream_requests.labels(endpoint=endpoint, status=status).inc()
-
     async def get_models(self, *, simulate: int | None = None) -> dict:
         try:
             resp = await self._client.get(MODELS_PATH, headers=self._headers(), params=self._params(simulate))
         except httpx.TransportError:
-            self._count(ENDPOINT_MODELS, TRANSPORT_ERROR_STATUS)
+            self._on_result(ENDPOINT_MODELS, TRANSPORT_ERROR_STATUS)
             raise transport_error()
-        self._count(ENDPOINT_MODELS, str(resp.status_code))
+        self._on_result(ENDPOINT_MODELS, str(resp.status_code))
         if not resp.is_success:
             raise normalize_upstream_error(resp.status_code, resp.content)
         try:
@@ -78,9 +81,9 @@ class ParasailClient:
         try:
             resp = await self._client.send(request, stream=True)
         except httpx.TransportError:
-            self._count(ENDPOINT_CHAT, TRANSPORT_ERROR_STATUS)
+            self._on_result(ENDPOINT_CHAT, TRANSPORT_ERROR_STATUS)
             raise transport_error()
-        self._count(ENDPOINT_CHAT, str(resp.status_code))
+        self._on_result(ENDPOINT_CHAT, str(resp.status_code))
         if resp.is_success:
             return ChatStream(resp)
         try:

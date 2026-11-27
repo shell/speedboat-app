@@ -1,3 +1,5 @@
+from collections.abc import Callable, Iterable
+
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
 class Metrics:
@@ -26,3 +28,19 @@ class Metrics:
         self.llm_tokens = Counter("llm_tokens_total", "Tokens", ["model", "kind"], registry=registry)
         self.llm_cost = Counter("llm_cost_usd_total", "Cost in USD", ["model"], registry=registry)
         self.llm_active_streams = Gauge("llm_active_streams", "Active streams", registry=registry)
+
+
+def upstream_result_counter(
+    metrics: Metrics, endpoints: Iterable[str], statuses: Iterable[str]
+) -> Callable[[str, str], None]:
+    """Pre-create upstream_requests_total{endpoint,status} at 0 (so alerts see the first
+    401/429/5xx as a 0 -> 1 step) and return the hook that counts one upstream result."""
+    statuses = tuple(statuses)
+    for endpoint in endpoints:
+        for status in statuses:
+            metrics.upstream_requests.labels(endpoint=endpoint, status=status)
+
+    def on_result(endpoint: str, status: str) -> None:
+        metrics.upstream_requests.labels(endpoint=endpoint, status=status).inc()
+
+    return on_result
