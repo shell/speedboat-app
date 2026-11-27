@@ -27,24 +27,35 @@ def app_dsn() -> str:
     return APP_DSN
 
 
-async def _reset_schema() -> None:
+async def _reset_schema(conn: asyncpg.Connection) -> None:
+    await conn.execute(
+        "DROP SCHEMA public CASCADE; CREATE SCHEMA public; "
+        "GRANT USAGE ON SCHEMA public TO app_user"
+    )
+    await apply_migrations(conn)
+
+
+async def _probe() -> None:
+    conn = await asyncpg.connect(OWNER_DSN, timeout=3)
+    await conn.close()
+
+
+async def _setup() -> None:
     conn = await asyncpg.connect(OWNER_DSN, timeout=3)
     try:
-        await conn.execute(
-            "DROP SCHEMA public CASCADE; CREATE SCHEMA public; "
-            "GRANT USAGE ON SCHEMA public TO app_user"
-        )
-        await apply_migrations(conn)
+        await _reset_schema(conn)
     finally:
         await conn.close()
 
 
 @pytest.fixture(scope="session")
 def migrated_db(owner_dsn: str) -> str:
+    # Skip only when the server is unreachable; a broken migration must fail.
     try:
-        asyncio.run(_reset_schema())
-    except (OSError, asyncpg.PostgresError, asyncio.TimeoutError):
+        asyncio.run(_probe())
+    except (OSError, TimeoutError, asyncpg.CannotConnectNowError):
         pytest.skip("Postgres not reachable at TEST_DATABASE_URL")
+    asyncio.run(_setup())
     return owner_dsn
 
 

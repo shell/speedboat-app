@@ -51,7 +51,7 @@ CREATE UNIQUE INDEX org_api_keys_one_active_per_org ON org_api_keys (org_id) WHE
 
 ALTER TABLE org_api_keys ENABLE ROW LEVEL SECURITY;
 CREATE POLICY org_isolation ON org_api_keys
-    USING (org_id = current_setting('app.org_id', true)::uuid)
-    WITH CHECK (org_id = current_setting('app.org_id', true)::uuid);
+    USING (org_id = NULLIF(current_setting('app.org_id', true), '')::uuid)
+    WITH CHECK (org_id = NULLIF(current_setting('app.org_id', true), '')::uuid);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON orgs, users, memberships, sessions, org_api_keys TO app_user;

@@ -66,3 +66,13 @@ async def test_one_org_per_user(two_orgs, app_pool):
     await conn.execute("INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'admin')", a, u)
     with pytest.raises(asyncpg.UniqueViolationError):
         await conn.execute("INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'member')", b, u)
+
+
+async def test_reused_connection_without_org_context_sees_nothing(two_orgs, app_pool):
+    conn, a, _ = two_orgs
+    await conn.execute(INSERT_KEY, a)
+    async with app_pool.acquire() as c:
+        async with c.transaction():
+            await c.execute("SELECT set_config('app.org_id', $1, true)", str(a))
+        # Same session; app.org_id is now '' rather than NULL.
+        assert await c.fetchval("SELECT count(*) FROM org_api_keys") == 0
