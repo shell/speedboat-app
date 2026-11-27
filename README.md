@@ -35,7 +35,7 @@ requests/s by status, upstream error ratio, TTFT p50/p95, stream outcomes,
 active streams, spend per minute. To print the same URL:
 
 ```bash
-docker compose exec app python -m app.dashboard
+docker compose exec app python -m app.obs.dashboard
 ```
 
 Alerts are on http://localhost:9091/alerts (no Alertmanager; they show

@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..http_utils.constants import SSE_HEADERS, SSE_MEDIA_TYPE
 from .deps import ChatDep, FaultsDep, RequestIdDep
 
+CHAT_COMPLETIONS_ROUTE = "/api/chat/completions"
+
 router = APIRouter()
 
 
@@ -31,7 +33,7 @@ class ChatRequest(BaseModel):
     seed: int | None = None
 
 
-@router.post("/api/chat/completions")
+@router.post(CHAT_COMPLETIONS_ROUTE)
 async def chat_completions(body: ChatRequest, chat: ChatDep, faults: FaultsDep, request_id: RequestIdDep):
     # Started before the StreamingResponse so pre-stream errors become a JSON
     # envelope with the mapped status rather than a 200 SSE stream.

@@ -1,4 +1,5 @@
-from app.dashboard import build_dashboard_url
+from app.obs.dashboard import build_dashboard_url
+from app.routes.chat import CHAT_COMPLETIONS_ROUTE
 
 import httpx
 
@@ -13,8 +14,9 @@ def test_config_with_dashboard(make_client):
     assert r.status_code == 200
     assert r.json() == {
         "faults_enabled": True,
-        "dashboard_url": build_dashboard_url("http://localhost:9091"),
+        "dashboard_url": build_dashboard_url("http://localhost:9091", chat_route=CHAT_COMPLETIONS_ROUTE),
     }
+    assert "route%3D%22%2Fapi%2Fchat%2Fcompletions%22" in r.json()["dashboard_url"]
 
 
 def test_config_without_dashboard(make_client):
