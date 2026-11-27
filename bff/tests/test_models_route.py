@@ -22,7 +22,13 @@ def test_models_requires_identity(make_client):
 
 
 def test_models_without_key_is_org_key_missing(make_client):
+    # DB-free: a fake key service stands in for Postgres (the DB-backed path is in test_org_key_routes).
+    class NoKey:
+        async def active_secret(self, identity):
+            return None
+
     client, _ = make_client(ok, key=None)
+    client.app.state.org_keys = NoKey()
     r = client.get("/api/models")
     assert r.status_code == 409 and r.json()["error"]["type"] == "org_key_missing"
 

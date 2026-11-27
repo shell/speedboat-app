@@ -12,6 +12,7 @@ from ..auth.workos import WorkOSClient
 from ..chat.service import ChatService
 from ..errors import ApiError, ErrorType
 from ..faults import Faults, parse_faults
+from ..keys.service import OrgKeyService
 from ..obs.request_id import request_id_var
 from ..parasail import Catalogs
 from ..settings import Settings
@@ -94,8 +95,18 @@ async def get_identity(request: Request) -> Identity:
 IdentityDep = Annotated[Identity, Depends(get_identity)]
 
 
-async def get_org_key(request: Request, identity: IdentityDep) -> OrgKey:
-    """The caller's org Parasail key. Placeholder until the key store lookup exists."""
+async def get_org_keys(request: Request) -> OrgKeyService:
+    return request.app.state.org_keys
+
+
+OrgKeysDep = Annotated[OrgKeyService, Depends(get_org_keys)]
+
+
+async def get_org_key(identity: IdentityDep, service: OrgKeysDep) -> OrgKey:
+    """The caller's org Parasail key, or 409 when the org has none."""
+    key = await service.active_secret(identity)
+    if key is not None:
+        return key
     raise ApiError(ErrorType.ORG_KEY_MISSING, 409, "Your organization has no active Parasail API key.", False)
 
 

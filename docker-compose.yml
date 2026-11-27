@@ -24,6 +24,7 @@ services:
     environment:
       MIGRATE_DATABASE_URL: postgresql://speedboat:speedboat@db:5432/speedboat
       DEV_SEED: ${DEV_SEED:-true}
+      KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:-}
     depends_on:
       db:
         condition: service_healthy

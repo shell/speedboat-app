@@ -10,6 +10,7 @@ from .auth.tokens import JwksFetch, TokenVerifier
 from .auth.workos import WorkOSClient
 from .db.pool import create_pool
 from .keys.crypto import SecretCipher
+from .keys.service import OrgKeyService
 from .chat.service import ChatService
 from .chat.telemetry import init_outcome_series
 from .error_handlers import ErrorBoundaryMiddleware, install_error_handlers
@@ -22,6 +23,7 @@ from .routes import auth as auth_routes
 from .routes import chat as chat_routes
 from .routes import meta as meta_routes
 from .routes import models as models_routes
+from .routes import org_key as org_key_routes
 from .settings import Settings
 
 
@@ -57,6 +59,7 @@ def create_app(
         # min_size=0: no connection is made here, so the app starts even if Postgres is down.
         pool = await create_pool(settings.database_url)
         app.state.pool = pool
+        app.state.org_keys = OrgKeyService(pool, cipher, catalogs)
         app.state.sessions = SessionStore(
             pool, cipher, workos, verifier, ttl_s=settings.session_ttl_s
         )
@@ -87,6 +90,7 @@ def create_app(
 
     app.include_router(auth_routes.router)
     app.include_router(models_routes.router)
+    app.include_router(org_key_routes.router)
     app.include_router(chat_routes.router)
     app.include_router(meta_routes.router)
 

@@ -4,6 +4,9 @@ from pathlib import Path
 
 import asyncpg
 
+from ..keys.crypto import DEV_KEY_ENCRYPTION_KEY, SecretCipher
+from .seed_dev import seed_dev
+
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 
@@ -29,7 +32,10 @@ async def _run() -> None:
     try:
         applied = await apply_migrations(conn)
         print(f"applied migrations: {applied}" if applied else "no new migrations")
-        # Task 8: if DEV_SEED == "true", call seed_dev(conn, kek) here.
+        if os.environ.get("DEV_SEED") == "true":
+            cipher = SecretCipher(os.environ.get("KEY_ENCRYPTION_KEY") or DEV_KEY_ENCRYPTION_KEY)
+            await seed_dev(conn, cipher)
+            print("seeded dev data")
     finally:
         await conn.close()
 
