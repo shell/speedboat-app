@@ -6,8 +6,6 @@ from fastapi import FastAPI
 from prometheus_client import REGISTRY, CollectorRegistry, start_http_server
 
 from .auth.sessions import SessionStore
-from .auth.tokens import JwksFetch, TokenVerifier
-from .auth.workos import WorkOSClient
 from .db.pool import create_pool
 from .keys.crypto import SecretCipher
 from .keys.service import OrgKeyService
@@ -32,7 +30,6 @@ def create_app(
     *,
     registry: CollectorRegistry | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
-    idp_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     registry = registry if registry is not None else CollectorRegistry()
     metrics = Metrics(registry)
@@ -45,12 +42,6 @@ def create_app(
     catalogs = Catalogs(parasail, on_model=lambda model: init_outcome_series(metrics, model))
     init_outcome_series(metrics, OTHER_LABEL)
     chat = ChatService(parasail=parasail, catalogs=catalogs, metrics=metrics)
-    workos = WorkOSClient.create(settings, transport=idp_transport)
-    verifier = TokenVerifier(
-        f"{settings.workos_api_base_url.rstrip('/')}/sso/jwks/{settings.workos_client_id}",
-        settings.workos_issuer,
-        fetch=_mock_jwks_fetch(idp_transport) if idp_transport is not None else None,
-    )
     cipher = SecretCipher(settings.key_encryption_key)
 
     @asynccontextmanager
@@ -60,9 +51,7 @@ def create_app(
         pool = await create_pool(settings.database_url)
         app.state.pool = pool
         app.state.org_keys = OrgKeyService(pool, cipher, catalogs)
-        app.state.sessions = SessionStore(
-            pool, cipher, workos, verifier, ttl_s=settings.session_ttl_s
-        )
+        app.state.sessions = SessionStore(pool, ttl_s=settings.session_ttl_s)
         if settings.metrics_port is not None:
             server, _ = start_http_server(
                 settings.metrics_port, addr=settings.metrics_addr, registry=registry
@@ -71,7 +60,6 @@ def create_app(
             yield
         finally:
             await parasail.aclose()
-            await workos.aclose()
             await pool.close()
             if server is not None:
                 server.shutdown()
@@ -82,8 +70,6 @@ def create_app(
     app.state.settings = settings
     app.state.catalogs = catalogs
     app.state.chat = chat
-    app.state.workos = workos
-    app.state.verifier = verifier
     install_error_handlers(app)
     # Last added runs first: Observability (request id, access log, metrics)
     # wraps ErrorBoundary, which turns unhandled exceptions into a 500 envelope.
@@ -97,18 +83,6 @@ def create_app(
     app.include_router(meta_routes.router)
 
     return app
-
-
-def _mock_jwks_fetch(transport: httpx.AsyncBaseTransport) -> JwksFetch:
-    """JWKS fetch over the injected IdP transport (tests); production uses PyJWKClient's own fetch."""
-
-    def fetch(url: str) -> dict:
-        with httpx.Client(transport=transport) as client:  # type: ignore[arg-type]
-            r = client.get(url)
-            r.raise_for_status()
-            return r.json()
-
-    return fetch
 
 
 def create_app_from_env() -> FastAPI:

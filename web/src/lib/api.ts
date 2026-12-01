@@ -147,6 +147,31 @@ export async function fetchMe(opts: FetchOpts = {}): Promise<Me | null> {
   throw unreachable(res.headers.get("X-Request-ID") ?? rid);
 }
 
+/** Sign in with email and password. Resolves to the identity; rejects with the server's ApiError
+ * (401 bad credentials, 403 no organization) without firing the signed-out handler. */
+export async function login(email: string, password: string, opts: Pick<FetchOpts, "fetchImpl"> = {}): Promise<Me> {
+  const rid = newRequestId();
+  let res: Response;
+  try {
+    res = await (opts.fetchImpl ?? fetch)("/api/auth/login", {
+      method: "POST",
+      headers: { "X-Request-ID": rid, "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ email, password }),
+    });
+  } catch {
+    throw unreachable(rid);
+  }
+  if (!res.ok) throw await parseError(res, rid);
+  try {
+    const me = (await res.json()) as Me | null;
+    if (me?.user?.id && me.org && (me.role === "admin" || me.role === "member")) return me;
+  } catch {
+    // fall through
+  }
+  throw unreachable(res.headers.get("X-Request-ID") ?? rid);
+}
+
 export async function logout(opts: Pick<FetchOpts, "fetchImpl"> = {}): Promise<void> {
   const rid = newRequestId();
   let res: Response;

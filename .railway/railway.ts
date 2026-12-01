@@ -16,10 +16,8 @@ import { defineRailway, github, postgres, preserve, project, service } from "rai
 const REPO = "shell/speedboat-app";
 const BRANCH = "master";
 // Custom domain for the web service (CNAME at the DNS provider, DNS-only). The app's APP_PUBLIC_URL must
-// name exactly one origin: session cookie, Origin check and the OAuth redirect_uri all derive from it.
+// name exactly one origin: the session cookie and the Origin check derive from it.
 const PUBLIC_HOST = "speedboat.penk.in";
-// Railway-generated domain of the web service (`railway domain --service web`).
-const GENERATED_WEB_HOST = "web-production-6553bd93.up.railway.app";
 
 export default defineRailway(() => {
   const db = postgres("postgres");
@@ -44,27 +42,6 @@ export default defineRailway(() => {
     },
   });
 
-  // Exactly one replica: signing keys and refresh tokens live in memory.
-  const devIdp = service("dev-idp", {
-    source: github(REPO, { branch: BRANCH, rootDirectory: "dev-idp" }),
-    start: "uvicorn main:app --host 0.0.0.0 --port 8081",
-    healthcheck: "/healthz",
-    replicas: 1,
-    env: {
-      PORT: "8081",
-      DEV_IDP_CLIENT_ID: "client_dev",
-      DEV_IDP_CLIENT_SECRET: preserve(),
-      DEV_IDP_ISSUER: "http://dev-idp.railway.internal:8081/user_management/client_dev",
-      // unverified until `railway config plan`: raw reference to web's generated domain
-      // Both hosts while the custom domain is being switched in; comma-separated. Literal on purpose:
-      // once web has a custom domain, ${{web.RAILWAY_PUBLIC_DOMAIN}} resolves to it, not the generated one.
-      DEV_IDP_REDIRECT_URIS:
-        "https://" + GENERATED_WEB_HOST + "/api/auth/callback," +
-        "https://" + PUBLIC_HOST + "/api/auth/callback",
-      DEV_IDP_ACCESS_TTL: "300",
-    },
-  });
-
   const app = service("app", {
     source: github(REPO, { branch: BRANCH, rootDirectory: "bff" }),
     start: "uvicorn app.main:create_app_from_env --factory --host 0.0.0.0 --port 8000 --no-access-log",
@@ -86,6 +63,8 @@ export default defineRailway(() => {
       // Secrets: set once with `railway variables`, never in this file.
       KEY_ENCRYPTION_KEY: preserve(),
       APP_DB_PASSWORD: preserve(),
+      // Demo users' password; migrate refuses the public default because COOKIE_SECURE is set.
+      DEV_SEED_PASSWORD: preserve(),
 
       PARASAIL_BASE_URL: "http://mock.railway.internal:3001",
       DEV_SEED: "true",
@@ -93,14 +72,9 @@ export default defineRailway(() => {
 
       COOKIE_SECURE: "true",
       // unverified until `railway config plan`: raw references to other services' generated domains
-      // The one public origin (cookie, Origin check, OAuth redirect_uri). Literal, not a web reference.
+      // The one public origin (cookie, Origin check). Literal, not a web reference.
       APP_PUBLIC_URL: "https://" + PUBLIC_HOST,
       PROMETHEUS_PUBLIC_URL: "https://${{prometheus.RAILWAY_PUBLIC_DOMAIN}}",
-      WORKOS_AUTHORIZE_BASE_URL: "https://${{dev-idp.RAILWAY_PUBLIC_DOMAIN}}",
-      // unverified until `railway config plan`: reference to dev-idp's secret
-      WORKOS_API_KEY: "${{dev-idp.DEV_IDP_CLIENT_SECRET}}",
-      WORKOS_API_BASE_URL: "http://dev-idp.railway.internal:8081",
-      WORKOS_CLIENT_ID: "client_dev",
     },
   });
 
@@ -113,5 +87,5 @@ export default defineRailway(() => {
     },
   });
 
-  return project("speedboat", { resources: [db, web, mock, devIdp, app, prometheus] });
+  return project("speedboat", { resources: [db, web, mock, app, prometheus] });
 });

@@ -5,9 +5,9 @@ stream chat completions from `GET /v1/models` models, tune sampling params,
 stop mid-stream, re-run with a changed system prompt and compare the two
 answers, keep local history, and share a chat by URL. Every request carries a
 request ID from the nginx edge through the BFF to upstream, and the BFF
-exports Prometheus metrics with alert rules. A second extension adds user
-sign-in (WorkOS-shaped, with an offline stand-in) and multi-tenant,
-org-owned Parasail keys stored encrypted in Postgres with row-level security.
+exports Prometheus metrics with alert rules. A second extension adds email and
+password sign-in with server-side sessions, and multi-tenant, org-owned
+Parasail keys stored encrypted in Postgres with row-level security.
 
 Read [`architecture-notes.md`](architecture-notes.md) first, then
 [`NOTES.md`](NOTES.md).
@@ -18,16 +18,14 @@ Read [`architecture-notes.md`](architecture-notes.md) first, then
 docker compose up --build
 ```
 
-No `.env` is needed; compose defaults point the BFF at the bundled mock and
-the bundled dev identity provider, seed a demo database, and turn dev fault
-injection on.
+No `.env` is needed; compose defaults point the BFF at the bundled mock, seed
+a demo database with four users, and turn dev fault injection on.
 
 | What | URL |
 |---|---|
 | Playground | http://localhost:8080 |
 | Prometheus (targets, alerts, graphs) | http://localhost:9091 |
 | Mock API Swagger | http://localhost:3001/docs |
-| Dev identity provider (sign-in picker) | http://localhost:8081 |
 | Postgres (owner `speedboat`, app role `app_user`) | localhost:5433 |
 
 The BFF (`app:8000`) and its metrics endpoint (`app:9464`) are internal to
@@ -48,15 +46,16 @@ pending/firing there).
 
 ### Demo users
 
-Sign in from the app; the dev identity provider shows a picker. These exist
-only in `dev-idp/seed.json`.
+Sign in from the app with one of these. The migrate step seeds them
+(`DEV_SEED=true`); every password is `speedboat` locally (`DEV_SEED_PASSWORD`
+overrides it, and must be set on a deploy).
 
 | User | Org | Role | What you see |
 |---|---|---|---|
 | `alice@acme.test` | Acme | admin | Chat works on Acme's seeded key; can replace or revoke it |
 | `bob@acme.test` | Acme | member | Chat works; the API key panel is read-only |
 | `carol@globex.test` | Globex | admin | No key yet: empty model picker and a notice; add one to unlock chat |
-| `nora@none.test` | none | n/a | Sign-in is refused: no organization |
+| `nora@none.test` | none | n/a | Correct password, but sign-in is refused: no organization |
 
 Any well-formed key works with the mock, e.g. `psk-globex-test1`. History is
 kept per user in the browser, so signing in as someone else shows their own.
@@ -71,10 +70,12 @@ kept per user in the browser, so signing in as someone else shows their own.
 3. Sign out, sign in as carol. The model picker is empty with a "hasn't
    added a Parasail API key" notice. Click "Add key", paste
    `psk-globex-test1`: models load and chat streams. Alice's key is not visible.
-4. Refresh: run `DEV_IDP_ACCESS_TTL=30 docker compose up -d dev-idp`, sign in
-   and keep chatting past 30s; the session refreshes silently. Then
-   `curl -X POST 'localhost:8081/dev/revoke?email=carol@globex.test'`: at the
-   next expiry the app returns to the sign-in screen.
+4. Sessions: a wrong password and an unknown email both get the same
+   "Invalid email or password." Role changes apply on the next request
+   (`docker compose exec db psql -U speedboat -d speedboat -c "update
+   memberships set role = 'member' where user_id = (select id from users
+   where email = 'alice@acme.test')"`, then reload: alice's "API key" panel is
+   read-only). Sign out deletes the session row, so a copied cookie stops working.
 5. Key errors: with the fault panel (or `X-Debug-Simulate: 401`) a chat returns
    `org_key_rejected` and the `OrgKeyRejected` alert (a ticket) fires;
    `403` returns `model_not_available`.
@@ -136,14 +137,13 @@ add `-H 'Cookie: sb_session=<value>' -H 'Origin: http://localhost:8080'`
 ## Develop
 
 ```bash
-docker compose up -d mock db dev-idp migrate    # mock :3001, Postgres :5433, dev IdP :8081
+docker compose up -d mock db migrate    # mock :3001, Postgres :5433, seeded demo users
 
 cd bff
 uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 BFF_ENABLE_FAULTS=true PROMETHEUS_PUBLIC_URL=http://localhost:9091 \
 DATABASE_URL=postgresql://app_user:app_user@localhost:5433/speedboat \
 APP_PUBLIC_URL=http://localhost:5173 \
-WORKOS_ISSUER=http://dev-idp:8081/user_management/client_dev \
   .venv/bin/uvicorn app.main:create_app_from_env --factory --port 8000 --reload
 
 cd web
@@ -151,11 +151,8 @@ pnpm install && pnpm dev                        # Vite on :5173, proxies /api to
 ```
 
 The BFF defaults to `PARASAIL_BASE_URL=http://localhost:3001` outside
-compose. Sign-in works from Vite too: `dev-idp` accepts the
-`http://localhost:5173/api/auth/callback` redirect by default, and
-`WORKOS_ISSUER` is set above because `dev-idp` signs tokens as
-`http://dev-idp:8081/...` while a host BFF would otherwise derive
-`http://localhost:8081/...`. In dev mode it serves `/metrics` on host port 9464.
+compose. `APP_PUBLIC_URL` is the Vite origin so the Origin check accepts
+sign-in from it. In dev mode it serves `/metrics` on host port 9464.
 
 ## Test
 
@@ -187,24 +184,23 @@ logs. Only `GET /v1/models` and `POST /v1/chat/completions` are used, and both
 exist in the real API. The seeded Acme key (`psk-mock-mockkey`) is a dev seed
 and will be rejected by the real API (`org_key_rejected`): replace it.
 
-## Switch to real WorkOS
+## Production settings
 
-Not run: I had no WorkOS account, so this path is unverified. The BFF talks to
-WorkOS through the same adapter it uses for `dev-idp`. Compose passes these
-through to the BFF, so setting them in `.env` is the whole switch:
-`WORKOS_API_BASE_URL=https://api.workos.com`, `WORKOS_AUTHORIZE_BASE_URL`
-(the same URL), `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_ISSUER`,
-`APP_PUBLIC_URL`, `COOKIE_SECURE=true`, a fresh `KEY_ENCRYPTION_KEY`
-(`openssl rand -base64 32`; `app` and `migrate` both read it, so seeding with a
-custom key works on a fresh volume only: changing it after the first boot makes
-existing keys undecryptable, and chat returns 500 until an admin re-enters the key) and `DEV_SEED=false`. Register `<APP_PUBLIC_URL>/api/auth/callback`
-as a redirect URI in WorkOS. The BFF (and `python -m app.db.migrate`) refuses to start with the dev master key
-when `WORKOS_API_BASE_URL` starts with `https://` or `COOKIE_SECURE=true`. All variables are listed in
+Set in `.env` (compose passes them through): `APP_PUBLIC_URL` (the one public
+origin: the session cookie and the Origin check derive from it),
+`COOKIE_SECURE=true`, a fresh `KEY_ENCRYPTION_KEY` (`openssl rand -base64 32`;
+`app` and `migrate` both read it, so seeding with a custom key works on a fresh
+volume only: changing it after the first boot makes existing keys
+undecryptable, and chat returns 500 until an admin re-enters the key) and
+`DEV_SEED=false`. The BFF (and `python -m app.db.migrate`) refuses to start
+with the dev master key when `COOKIE_SECURE=true`, and the migrate step refuses
+to seed the default demo password. There is no sign-up or invite flow: users
+exist only through the seed. All variables are listed in
 [`.env.example`](.env.example).
 
 ## Deploy to Railway
 
-A hosted demo of the same stack (mock Parasail, `dev-idp`, seeded orgs), declared in
+A hosted demo of the same stack (mock Parasail, seeded orgs and demo users), declared in
 [`.railway/railway.ts`](.railway/railway.ts) (Railway Infrastructure as Code; `railway.json` is deprecated).
 `railway.ts` is not type-checked locally. `railway config plan` accepts the raw `${{service.VAR}}` reference
 strings as literal values; Railway resolves them at deploy time.
@@ -217,21 +213,21 @@ and the Railway GitHub app with access to it. Set `REPO` in `.railway/railway.ts
 From the repo root, once:
 
 1. `railway init` (or `railway link` to an existing project).
-2. `railway config plan`. Check the rendered `DATABASE_URL`, `APP_PUBLIC_URL`, `WORKOS_API_KEY` and
-   `DEV_IDP_REDIRECT_URIS`. If raw `${{...}}` references are rejected, set that variable with `railway variables`
+2. `railway config plan`. Check the rendered `DATABASE_URL` and `APP_PUBLIC_URL`. If raw `${{...}}` references are rejected, set that variable with `railway variables`
    and mark it `preserve()` in the file.
 3. `railway config apply`. The first `app` deploy is expected to fail at pre-deploy (the migrate step refuses the dev
    `KEY_ENCRYPTION_KEY` with `COOKIE_SECURE`; nothing is migrated or seeded) until the secrets exist (step 5).
-4. Generate public domains for `web`, `dev-idp` and `prometheus` (`railway domain --service <name>`).
+4. Generate public domains for `web` and `prometheus` (`railway domain --service <name>`).
    Generated domains are not part of the file. Do this before the secrets, so the
    deploy that the secrets trigger is the last one needed.
-5. Set the secrets, `dev-idp` first, then `app` (values are generated inline; output goes to /dev/null so they never print):
+5. Set the `app` secrets (generated inline; output goes to /dev/null so they never print). The demo password is
+   the one you hand to reviewers, so choose it yourself:
    ```bash
-   openssl rand -hex 24    | railway variable set DEV_IDP_CLIENT_SECRET --stdin --service dev-idp >/dev/null
    openssl rand -base64 32 | railway variable set KEY_ENCRYPTION_KEY --stdin --service app --skip-deploys >/dev/null
+   railway variable set DEV_SEED_PASSWORD --stdin --service app --skip-deploys   # type it, then Ctrl-D
    openssl rand -hex 24    | railway variable set APP_DB_PASSWORD --stdin --service app >/dev/null
    ```
-   Do not change `KEY_ENCRYPTION_KEY` after the first seed (see "Switch to real WorkOS"). No separate redeploy is
+   Do not change `KEY_ENCRYPTION_KEY` after the first seed (see "Production settings"). No separate redeploy is
    needed. Once secrets exist, `railway config plan` may render secret-bearing values (`DATABASE_URL`): inspect it in
    your own terminal and do not paste it anywhere. Pushes to `master` redeploy everything.
 
@@ -240,43 +236,35 @@ unprivileged (`select rolbypassrls from pg_roles where rolname = 'app_user'` ret
 `app.railway.internal:9464` is UP; the `postgres` service has no public networking or TCP proxy (no
 `DATABASE_PUBLIC_URL`; remove it if present); the app connects as `app_user` (in the Postgres console,
 `select usename, count(*) from pg_stat_activity where datname = current_database() group by 1` shows `app_user`
-connections); the `app`, `mock` and `dev-idp` healthchecks pass on the first deploy after the secrets.
+connections); the `app` and `mock` healthchecks pass on the first deploy after the secrets.
 
 | Service | Variable | Value |
 |---|---|---|
 | app | `APP_PUBLIC_URL` | `https://speedboat.penk.in` (`PUBLIC_HOST` in `railway.ts`) |
 | app | `COOKIE_SECURE` | `true` |
-| app | `WORKOS_API_BASE_URL` | `http://dev-idp.railway.internal:8081` |
-| app | `WORKOS_AUTHORIZE_BASE_URL` | `https://${{dev-idp.RAILWAY_PUBLIC_DOMAIN}}` |
-| app | `WORKOS_CLIENT_ID` / `WORKOS_API_KEY` | `client_dev` / `${{dev-idp.DEV_IDP_CLIENT_SECRET}}` |
 | app | `PROMETHEUS_PUBLIC_URL` | `https://${{prometheus.RAILWAY_PUBLIC_DOMAIN}}` |
 | app | `MIGRATE_DATABASE_URL` | the Postgres superuser URL (migrate only) |
 | app | `DATABASE_URL` | `app_user` URL built from `APP_DB_PASSWORD` and the `postgres` `PG*` variables |
-| dev-idp | `DEV_IDP_ISSUER` | `http://dev-idp.railway.internal:8081/user_management/client_dev` |
-| dev-idp | `DEV_IDP_REDIRECT_URIS` | callback on the generated web host and on `PUBLIC_HOST` |
 | web | `BFF_UPSTREAM` | `app.railway.internal:8000` |
 
 Custom domain (`speedboat.penk.in`, live demo): Railway IaC cannot register custom domains, so add it once with
 `railway domain speedboat.penk.in --service web --port 80` and declare it under `domains` in `railway.ts` so
 `apply` keeps it. Add the CNAME and the `_railway-verify` TXT record the command prints; on Cloudflare the CNAME
 must be **DNS only** until the certificate is issued. Once `web` has a custom domain,
-`${{web.RAILWAY_PUBLIC_DOMAIN}}` resolves to it, so `APP_PUBLIC_URL` and the dev-idp callbacks name hosts
-literally. Sign-in works on `APP_PUBLIC_URL` only (one origin for the cookie, the Origin check and the OAuth
-callback).
+`${{web.RAILWAY_PUBLIC_DOMAIN}}` resolves to it, so `APP_PUBLIC_URL` names the host literally. Sign-in works on
+`APP_PUBLIC_URL` only (one origin for the cookie and the Origin check).
 
 CLI notes: run `railway config plan`/`apply` directly, not under `timeout` or another wrapper (the SDK checks the
 CLI version through the shell's `$_`). `config apply` may print only "already up to date" after creating
 resources; check with `railway status`. Railway's Postgres template is Postgres 18 (local compose runs 17).
 
 Demo caveats (intentional):
-- Anyone with the URL can sign in as alice, bob or carol. The mock spends nothing.
+- Anyone with the URL and the demo password can sign in as alice, bob or carol. The mock spends nothing.
 - `BFF_ENABLE_FAULTS=true` stays on as part of the observability showcase.
 - Prometheus is public with no auth and no volume; history resets on redeploy.
-- Redeploying `dev-idp` rotates its signing keys and forgets refresh tokens, so signed-in users must sign in again.
-- Every push to `master` redeploys `dev-idp` (no watch patterns), which signs everyone out.
 
-To go real, change env vars only: set the `WORKOS_*` values, `PARASAIL_BASE_URL`, `DEV_SEED=false` and
-`BFF_ENABLE_FAULTS=false` (see the two sections above), then remove `mock` and `dev-idp` from `railway.ts`.
+To go real: set `PARASAIL_BASE_URL`, `DEV_SEED=false` and `BFF_ENABLE_FAULTS=false` (see the two sections
+above) and remove `mock` from `railway.ts`. Real users need a provisioning path first (there is no sign-up).
 
 Known trade-offs:
 - `preDeploy` runs with the app's variables, so the superuser `MIGRATE_DATABASE_URL` sits in the app's env,
@@ -298,10 +286,9 @@ real API is unaffected.
 web/              React + TS SPA (Vite build): src/, tests/ (mirrors src/), Dockerfile
 web/nginx/        nginx template (upstream and resolver from env) and its entrypoint hook
 bff/              FastAPI BFF: routes/ (HTTP only), chat/ (ChatService, RelayStream), parasail/ (client,
-                  catalog, error + SSE mapping), auth/ (WorkOS client, JWT verify, sessions), keys/
+                  catalog, error + SSE mapping), auth/ (scrypt passwords, sessions), keys/
                   (AES-GCM, org key service), db/ (pool, org_tx, migrations, dev seed), obs/ (logs,
                   request ID, metrics, middleware, dashboard link), errors.py (ApiError, ErrorType); tests/
-dev-idp/          Dev-only WorkOS-shaped identity provider (seed users, JWKS); its README lists deltas from WorkOS
 ops/postgres/     init.sql: creates the unprivileged app_user role and the test database
 ops/prometheus/   prometheus.yml, rules.yml (recording + alert rules), rules.test.yml (promtool);
                   Dockerfile + prometheus.railway.yml for the Railway deploy

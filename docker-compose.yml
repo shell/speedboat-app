@@ -24,6 +24,7 @@ services:
     environment:
       MIGRATE_DATABASE_URL: postgresql://speedboat:speedboat@db:5432/speedboat
       DEV_SEED: ${DEV_SEED:-true}
+      DEV_SEED_PASSWORD: ${DEV_SEED_PASSWORD:-}
       KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:-}
     depends_on:
       db:
@@ -45,35 +46,12 @@ services:
       timeout: 3s
       retries: 5
 
-  dev-idp:
-    build:
-      context: ./dev-idp
-    ports:
-      - "8081:8081"
-    environment:
-      DEV_IDP_CLIENT_ID: ${DEV_IDP_CLIENT_ID:-client_dev}
-      DEV_IDP_CLIENT_SECRET: ${DEV_IDP_CLIENT_SECRET:-sk_dev_secret}
-      DEV_IDP_ISSUER: ${DEV_IDP_ISSUER:-http://dev-idp:8081/user_management/${DEV_IDP_CLIENT_ID:-client_dev}}
-      DEV_IDP_REDIRECT_URIS: ${DEV_IDP_REDIRECT_URIS:-http://localhost:8080/api/auth/callback,http://localhost:5173/api/auth/callback}
-      DEV_IDP_ACCESS_TTL: ${DEV_IDP_ACCESS_TTL:-300}
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/healthz').read()"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-
   app:
     build:
       context: ./bff
     environment:
       PARASAIL_BASE_URL: ${PARASAIL_BASE_URL:-http://mock:3001}
       DATABASE_URL: postgresql://app_user:app_user@db:5432/speedboat
-      WORKOS_API_BASE_URL: ${WORKOS_API_BASE_URL:-http://dev-idp:8081}
-      WORKOS_AUTHORIZE_BASE_URL: ${WORKOS_AUTHORIZE_BASE_URL:-http://localhost:8081}
-      WORKOS_CLIENT_ID: ${WORKOS_CLIENT_ID:-${DEV_IDP_CLIENT_ID:-client_dev}}
-      WORKOS_API_KEY: ${WORKOS_API_KEY:-${DEV_IDP_CLIENT_SECRET:-sk_dev_secret}}
-      WORKOS_ISSUER: ${WORKOS_ISSUER:-}  # empty: derived from WORKOS_API_BASE_URL and the client id
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8080}
       COOKIE_SECURE: ${COOKIE_SECURE:-}
       SESSION_TTL_S: ${SESSION_TTL_S:-43200}
@@ -92,8 +70,6 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-      dev-idp:
-        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz').read()"]

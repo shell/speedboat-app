@@ -23,8 +23,9 @@ Auth and multi-tenancy extension (spec, 11 reviewed tasks, verification): `TODO(
   - Fault injection (dev only): `X-Debug-Simulate` and `X-Debug-Drop-After`, plus a UI panel, so the error states and alerts can be exercised on demand.
 
 - **User auth and multi-tenant, org-owned keys** (second extension, added after the first was done).
-  - Sign-in through a WorkOS-shaped flow. Offline, `dev-idp/` mirrors the WorkOS User Management API; `WORKOS_API_BASE_URL` points at the real one.
-  - Server-side sessions in Postgres behind an opaque HttpOnly cookie; refresh token sealed with AES-GCM; revalidation under a row lock.
+  - Email and password sign-in. Passwords are hashed with scrypt from Python's standard library; users are seeded (no sign-up).
+  - Server-side sessions in Postgres behind an opaque HttpOnly cookie. Only the cookie's SHA-256 is stored, and every request re-reads the membership, so a role change or removal applies on the next request.
+  - First built on WorkOS with a local stand-in IdP (`dev-idp`); I replaced that with password sign-in to cut two moving parts (an IdP and JWT/refresh handling) I could not run for real. The WorkOS version is on branch `feat/auth-workos`.
   - Each org owns its Parasail key: pasted by an admin, AES-GCM encrypted, one active key per org, replace and revoke. No key means chat is blocked with `org_key_missing`; there is no platform-key fallback.
   - Tenant isolation in the BFF and in Postgres (RLS, `app_user` without `BYPASSRLS`).
   - Web: sign-in gate, identity header, API key panel, per-user history namespace.
@@ -33,7 +34,7 @@ Auth and multi-tenancy extension (spec, 11 reviewed tasks, verification): `TODO(
 ## Production concerns I'd tackle next
 
 - **Resilience (retry/backoff) first:** the failure users hit most on a rate-limited key, and contained to the BFF. Today it is a manual Retry.
-- **Auth hardening second:** the sign-in surface exists now, but the real WorkOS path has not been run, and there are no quotas, so any member can spend the org's whole key. OTel traces after both. Details in `architecture-notes.md`.
+- **Auth hardening second:** login rate limiting, an invite flow, then an external IdP (SSO) for real customers; and quotas, because any member can spend the org's whole key. OTel traces after both. Details in `architecture-notes.md`.
 
 ## Stack
 
@@ -42,7 +43,7 @@ Auth and multi-tenancy extension (spec, 11 reviewed tasks, verification): `TODO(
 - **DB:** Postgres 17 (`app_user` role, RLS) for orgs, users, memberships, sessions and encrypted org keys; plain SQL via `asyncpg`, numbered migrations, no ORM. Chat history stays in browser `localStorage`, namespaced per user, versioned and capped at 50 chats.
 - **Local run command:** `docker compose up --build`
 - **Hosting / preview URL, if any:** None; local only.
-- **Auth provider / approach:** WorkOS (AuthKit + Organizations) by design; offline, a `dev-idp` service mirrors its API. Opaque session cookie, server-side session rows. The Parasail key belongs to the org, is stored encrypted, and never reaches the browser. **I did not run the real WorkOS path: I had no account.** Only the offline mirror was exercised; its deltas from WorkOS are in `dev-idp/README.md`.
+- **Auth provider / approach:** none external: email and password (scrypt), opaque session cookie, server-side session rows in Postgres. The Parasail key belongs to the org, is stored encrypted, and never reaches the browser.
 - **Observability tool (or stub):** Prometheus (in compose) + JSON logs on stdout. No Grafana: the dashboard is a multi-panel Prometheus graph link. No traces.
 
 ## AI tools used
@@ -68,18 +69,18 @@ Claude Code, used heavily.
 - **Automatic retry/backoff.** A naive loop is worse than a manual Retry, because retrying after the first byte double-spends. It is listed as the next thing to build.
 - **Server-side, tenant-aware chat history.** History is browser-only (per user). The RLS pattern is in place for it; the tables are not.
 - **Validate-on-save.** `PUT /api/org/key` checks the key's format only; it does not call Parasail with it. A mistyped but well-formed key is accepted and fails at first use (as `org_key_rejected`).
-- **`auth_events_total` metric** (login ok/failed, refresh ok/failed, session expired). Logs carry the events (`auth.session_ended`, `auth.revalidate_unavailable`), but there is no counter or alert.
-- **IdP logout redirect.** "Sign out" deletes our session and cookie; it does not end the WorkOS session, so the next sign-in may skip the login screen.
+- **`auth_events_total` metric** (login ok/failed). Logs carry the events (`auth.login`, `auth.login_failed` with a reason), but there is no counter or alert.
+- **Login throttling and lockout.** Each attempt costs one scrypt hash, which slows guessing, but nothing caps attempts per account or IP.
+- **Sign-up, invites, password reset.** Users exist only through the dev seed.
 - **Auth hardening I know about and deferred:**
   - Two admins replacing the key at once: the loser gets a 500 (unique-index violation), not a 409.
   - No sweep of expired session rows; they are only deleted when touched.
-  - A request waiting on another's refresh holds a pool connection on the row lock; a per-process lock would avoid that.
   - One KEK, with `kek_version` stored per row but no rotation tooling; KMS would replace `keys/crypto.py`.
   - No per-user or per-org quota or rate limit.
 - **Grafana, Alertmanager, OTel traces.** Prometheus's own UI and `/alerts` page show the same signals with two fewer services.
 - **Two-model side-by-side.** Compare works on re-run variants of the same turn instead. That answers the user story "did my system-prompt change help?"
 - **Component/DOM tests.** Vitest (`web/tests/`, mirroring `web/src/`) covers the pure logic: SSE parser, API client, reducer, persistence, share codec, cost, params. I chose not to add jsdom/testing-library under the minimal-tech rule. The UI was verified with scripted headless-browser runs instead.
-- **A preview deploy.** The time went to the local path, and the real WorkOS path has not been run, so I would not put this on the internet yet.
+- **A preview deploy.** The time went to the local path first.
 - **A persistence `migrate` function.** There is only schema v1, so a version mismatch currently resets local history.
 
 ## What breaks at 10× / 100×
@@ -103,26 +104,25 @@ Claude Code, used heavily.
 - **Kept nginx** as the same-origin proxy: the session cookie is `SameSite=Lax` on `/api`, the BFF checks `Origin` against `APP_PUBLIC_URL`, and the SPA calls relative URLs. Railway cannot route by path across services, and separate domains would need CORS and weaker cookies.
 - **IaC, not `railway.json`:** Config as Code is deprecated, so the deploy is `.railway/railway.ts` (`railway config plan` / `apply`). It has no keys for Dockerfile path or watch patterns, so each service's `rootDirectory` holds its Dockerfile and every push redeploys every service.
 - **Trade-off (RLS):** Railway Postgres has no init scripts, so `migrate` creates `app_user` (NOBYPASSRLS) itself. That puts the superuser URL in the app's env, because `preDeploy` uses the service's variables. The app never connects with it.
-- **Demo-only choices:** public sign-in as seeded users via `dev-idp`, the mock upstream, fault injection left on, and a public unauthenticated Prometheus with no volume.
+- **Demo-only choices:** sign-in as seeded users with a demo password (`DEV_SEED_PASSWORD`, which the migrate step refuses to leave at its default on a TLS deploy), the mock upstream, fault injection left on, and a public unauthenticated Prometheus with no volume.
 - **Status:** not applied yet. The raw `${{...}}` references in `railway.ts` are unverified until the first `railway config plan`; pushing to GitHub and provisioning on Railway are still pending.
 
 ## Anything you want a reviewer to know
 
 Start with `README.md` → "Try it" and "Error drill". The fault panel makes every error state one click away.
 
-### Verification: auth and multi-tenancy (2026-11-27, clean stack)
+### Verification: password sign-in and multi-tenancy (2026-12-01, running stack, rebuilt)
 
-`docker compose down -v && docker compose up --build -d`, no `.env`. Headless Chromium (Playwright) plus `curl`. The real WorkOS path was **not** run (no account); everything below is against `dev-idp`.
+`docker compose up --build -d` on the existing volume, so the forward migration ran on IdP-era data: `migrate` logged `applied migrations: ['002_password_login.sql']` and `seeded dev data`. `curl` through nginx plus headless Chromium (Playwright).
 
-1. **alice (Acme admin):** sign-in screen, dev-idp picker, header "Acme · alice@acme.test", chat streams on Acme's seeded key. The API key panel shows `Mock key · psk-mock-…kkey · added by alice@acme.test`. Cookie flags: HttpOnly, `Path=/api`, `SameSite=Lax`, not `Secure` (compose is plain HTTP; `COOKIE_SECURE` is for TLS). PASS.
-2. **bob (Acme member):** chat works; key panel is read-only (no inputs). `PUT` and `DELETE /api/org/key` with his cookie → 403 `forbidden` "Admin access required." A `PUT` without an `Origin` header → 403 "Cross-origin request rejected." `GET /api/models` with no cookie → 401 `unauthenticated`. PASS.
-3. **carol (Globex admin):** the model picker is empty with the `org_key_missing` notice and an "Add key" button; the panel says "No key yet" and shows nothing of Acme's. Adding `psk-globex-test1` loads models and chat streams. PASS.
-4. **Refresh** (`DEV_IDP_ACCESS_TTL=30`, dev-idp recreated): carol chatted at 22:51:41, 22:52:19 and 22:52:53 (each after the 30s token had expired); `sessions.revalidate_at` moved 22:52:06 → 22:52:46 → 22:53:21 with no sign-in prompt. After `POST /dev/revoke?email=carol@globex.test` and the next expiry, the next request ended the session (`auth.session_ended reason=invalid_grant`, row deleted) and the UI showed the sign-in screen. PASS.
-5. **Upstream faults** (`X-Debug-Simulate`, as alice): `401` → 502 `org_key_rejected`; `403` → 403 `model_not_available`. `OrgKeyRejected` showed `firing` with `severity=ticket` within about 12s. The spec said "pending"; the rule has `for: 0m`, so it fires at once, which is the intended behaviour. PASS.
-6. **Logs:** `docker compose logs app web migrate dev-idp` had zero matches for `psk-`, `Bearer`, either session cookie value, `sb_session=`, `rt_` (refresh tokens) and `eyJ` (JWTs). `chat.stream_end` carries `org_id`, `user_id` and `key_id`. PASS.
-7. **RLS** (`psql` as `app_user`): `SELECT count(*) FROM org_api_keys` with no `app.org_id` returns 0. With `app.org_id` set to Acme's id it returns the one row, whose `ciphertext` is 32 opaque bytes; as the owner, `ciphertext::text LIKE '%psk-%'` is false for both keys. `pg_roles`: `app_user` has `rolbypassrls=f`, `rolsuper=f`. PASS.
+1. **alice (Acme admin):** `POST /api/auth/login` → 200 with her identity; `/api/auth/me` matches; chat streams on Acme's key. In the browser, a wrong password shows "Invalid email or password."; the right one opens the playground with "alice@acme.test" in the header. PASS.
+2. **Refusals:** wrong password and unknown email → the same 401 `unauthenticated` "Invalid email or password."; nora (correct password, no org) → 403 `forbidden`; login with `Origin: http://evil.test` → 403. PASS.
+3. **Roles and tenancy:** bob `PUT /api/org/key` → 403 "Admin access required."; carol's chat → 409 `org_key_missing`. PASS.
+4. **Sign-out:** `POST /api/auth/logout` → 204, then `/api/auth/me` with the same cookie → 401. PASS.
+5. **Logs:** `docker compose logs app` had zero matches for the demo password, `psk-mock-mockkey` and `sb_session=`. PASS.
+6. **Tests:** BFF `pytest` 287 passed against the compose Postgres (no skips); web `vitest` 122 passed; `tsc --noEmit` and `vite build` clean.
 
-Not verified: the real WorkOS (authorize, authenticate, JWKS and org claims against `api.workos.com`), `COOKIE_SECURE=true` behind TLS, and the real Parasail API with an org key.
+Not verified here: the Railway deploy after this change (it needs `DEV_SEED_PASSWORD` set first) and the real Parasail API with an org key. RLS and key encryption are unchanged from the WorkOS version and covered by `tests/test_db_rls.py` and `tests/test_org_key_routes.py`.
 
 ### Verification (clean clone, 2026-11-26)
 

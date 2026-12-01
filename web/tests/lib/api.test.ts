@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ApiError, fetchConfig, fetchMe, getOrgKey, putOrgKey, revokeOrgKey, fetchModels, logout, newRequestId, setUnauthenticatedHandler, streamChat, toShape } from "../../src/lib/api";
+import { ApiError, fetchConfig, fetchMe, getOrgKey, putOrgKey, revokeOrgKey, fetchModels, login, logout, newRequestId, setUnauthenticatedHandler, streamChat, toShape } from "../../src/lib/api";
 import type { ChatRequestBody } from "../../src/lib/api";
 
 const enc = new TextEncoder();
@@ -269,6 +269,30 @@ test("unauthenticated handler fires on a 401 envelope from fetchModels", async (
   const other = (async () => new Response("<html/>", { status: 502 })) as unknown as typeof fetch;
   await fetchModels({ fetchImpl: other }).catch(() => {});
   expect(n).toBe(1);
+  setUnauthenticatedHandler(() => {});
+});
+
+test("login POSTs JSON same-origin and returns the identity", async () => {
+  let init: RequestInit | undefined;
+  let url = "";
+  const f = (async (u: string, i: RequestInit) => {
+    url = u;
+    init = i;
+    return new Response(JSON.stringify(ME));
+  }) as unknown as typeof fetch;
+  expect(await login("alice@acme.test", "pw", { fetchImpl: f })).toEqual(ME);
+  expect(url).toBe("/api/auth/login");
+  expect(init?.method).toBe("POST");
+  expect(init?.credentials).toBe("same-origin");
+  expect(JSON.parse(String(init?.body))).toEqual({ email: "alice@acme.test", password: "pw" });
+});
+
+test("login failure is the server's ApiError and does not fire the signed-out handler", async () => {
+  let n = 0;
+  setUnauthenticatedHandler(() => n++);
+  const no = (async () => unauth()) as unknown as typeof fetch;
+  await expect(login("a@b.c", "x", { fetchImpl: no })).rejects.toMatchObject({ type: "unauthenticated", code: 401 });
+  expect(n).toBe(0);
   setUnauthenticatedHandler(() => {});
 });
 

@@ -62,6 +62,3 @@ class SecretCipher:
 def key_aad(org_id: UUID, key_id: UUID) -> bytes:
     return org_id.bytes + key_id.bytes
 
-
-def session_aad(id_hash: bytes) -> bytes:
-    return b"session:" + id_hash

@@ -16,8 +16,8 @@ INSERT_KEY = (
 async def two_orgs(migrated_db):
     conn = await asyncpg.connect(migrated_db)
     try:
-        a = await conn.fetchval("INSERT INTO orgs (external_id, name) VALUES ('a', 'A') RETURNING id")
-        b = await conn.fetchval("INSERT INTO orgs (external_id, name) VALUES ('b', 'B') RETURNING id")
+        a = await conn.fetchval("INSERT INTO orgs (name) VALUES ('A') RETURNING id")
+        b = await conn.fetchval("INSERT INTO orgs (name) VALUES ('B') RETURNING id")
         yield conn, a, b
     finally:
         await conn.close()
@@ -62,7 +62,7 @@ async def test_one_active_key_per_org(two_orgs, app_pool):
 
 async def test_one_org_per_user(two_orgs, app_pool):
     conn, a, b = two_orgs
-    u = await conn.fetchval("INSERT INTO users (external_id, email) VALUES ('u', 'u@x') RETURNING id")
+    u = await conn.fetchval("INSERT INTO users (email) VALUES ('u@x') RETURNING id")
     await conn.execute("INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'admin')", a, u)
     with pytest.raises(asyncpg.UniqueViolationError):
         await conn.execute("INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'member')", b, u)

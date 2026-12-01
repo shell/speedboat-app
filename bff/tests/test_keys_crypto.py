@@ -9,7 +9,6 @@ from app.keys.crypto import (
     Sealed,
     SecretCipher,
     key_aad,
-    session_aad,
 )
 
 PLAINTEXT = "psk-mock-mockkey"
@@ -35,7 +34,7 @@ def test_wrong_aad_fails():
 
 
 def test_tampered_ciphertext_fails():
-    aad = session_aad(b"h" * 32)
+    aad = key_aad(uuid.uuid4(), uuid.uuid4())
     sealed = cipher().encrypt(PLAINTEXT, aad=aad)
     flipped = bytes([sealed.ciphertext[0] ^ 1]) + sealed.ciphertext[1:]
     bad = Sealed(flipped, sealed.nonce, sealed.kek_version)
@@ -72,4 +71,3 @@ def test_repr_and_errors_leak_nothing():
 def test_aad_helpers():
     o, k = uuid.uuid4(), uuid.uuid4()
     assert key_aad(o, k) == o.bytes + k.bytes
-    assert session_aad(b"ab") == b"session:ab"

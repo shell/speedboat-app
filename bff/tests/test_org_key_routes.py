@@ -39,14 +39,12 @@ def _run(dsn: str, fn):
 def db(migrated_db):
     async def seed(conn):
         await conn.execute(
-            "INSERT INTO orgs (id, external_id, name) VALUES ($1,'org_acme','Acme'),($2,'org_globex','Globex')",
+            "INSERT INTO orgs (id, name) VALUES ($1,'Acme'),($2,'Globex')",
             ACME_ORG,
             GLOBEX_ORG,
         )
-        for ident, ext in ((ALICE, "alice"), (BOB, "bob"), (CAROL, "carol")):
-            await conn.execute(
-                "INSERT INTO users (id, external_id, email) VALUES ($1,$2,$3)", ident.user_id, ext, ident.email
-            )
+        for ident in (ALICE, BOB, CAROL):
+            await conn.execute("INSERT INTO users (id, email) VALUES ($1,$2)", ident.user_id, ident.email)
             await conn.execute(
                 "INSERT INTO memberships (org_id, user_id, role) VALUES ($1,$2,$3)",
                 ident.org_id,
@@ -175,7 +173,7 @@ def test_seed_dev_is_idempotent(migrated_db):
         orgs, users, keys = _run(migrated_db, go)
     finally:
         _run(migrated_db, lambda c: c.execute(f"TRUNCATE {TABLES} CASCADE"))
-    assert orgs == 2 and users == 1
+    assert orgs == 2 and users == 4
     assert len(keys) == 1 and keys[0]["name"] == "Mock key" and keys[0]["revoked_at"] is None
     assert keys[0]["email"] == "alice@acme.test"
 

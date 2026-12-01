@@ -1277,6 +1277,17 @@ textarea::placeholder {
   color: var(--state-danger);
 }
 
+.signin-card .field {
+  text-align: left;
+}
+
+.signin-hint {
+  margin: 0;
+  font-size: var(--body-sm);
+  line-height: var(--body-sm-lh);
+  color: var(--text-tertiary);
+}
+
 /* ---------- Org key panel ---------- */
 
 .key-anchor {

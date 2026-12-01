@@ -4,7 +4,7 @@ import { fetchMe, setUnauthenticatedHandler, type Me } from "../lib/api";
 export type MeState = { status: "loading" } | { status: "in"; me: Me } | { status: "out" } | { status: "error" };
 
 /** Resolves the session once on mount; any later `unauthenticated` API error flips back to signed out. */
-export function useMe(onSignedIn: (me: Me) => void): MeState & { signOut(): void; retry(): void } {
+export function useMe(onSignedIn: (me: Me) => void): MeState & { signIn(me: Me): void; signOut(): void; retry(): void } {
   const [s, setS] = useState<MeState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -29,10 +29,18 @@ export function useMe(onSignedIn: (me: Me) => void): MeState & { signOut(): void
     return () => setUnauthenticatedHandler(() => {});
   }, []);
 
+  const signIn = useCallback(
+    (me: Me) => {
+      onSignedIn(me);
+      setS({ status: "in", me });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   const signOut = useCallback(() => setS({ status: "out" }), []);
   const retry = useCallback(() => {
     setS({ status: "loading" });
     setAttempt((a) => a + 1);
   }, []);
-  return { ...s, signOut, retry };
+  return { ...s, signIn, signOut, retry };
 }

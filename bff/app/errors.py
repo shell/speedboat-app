@@ -16,7 +16,6 @@ class ErrorType(StrEnum):
     ORG_KEY_MISSING = "org_key_missing"
     ORG_KEY_REJECTED = "org_key_rejected"
     MODEL_NOT_AVAILABLE = "model_not_available"
-    AUTH_UNAVAILABLE = "auth_unavailable"
     UPSTREAM_UNAVAILABLE = "upstream_unavailable"
     UPSTREAM_UNREACHABLE = "upstream_unreachable"
     UPSTREAM_DROPPED = "upstream_dropped"

@@ -98,8 +98,9 @@ async def test_seed_dev_is_idempotent(migrated_db):
         assert await conn.fetchval("SELECT count(*) FROM org_api_keys WHERE revoked_at IS NULL") == 1
         assert await conn.fetchval(
             "SELECT count(*) FROM memberships m JOIN users u ON u.id = m.user_id "
-            "WHERE u.external_id = 'user_alice'"
+            "WHERE u.email = 'alice@acme.test'"
         ) == 1
+        assert await conn.fetchval("SELECT count(*) FROM users WHERE password_hash LIKE 'scrypt$%'") == 4
     finally:
         await conn.execute("TRUNCATE orgs, users, memberships, sessions, org_api_keys CASCADE")
         await conn.close()

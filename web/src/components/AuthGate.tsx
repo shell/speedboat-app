@@ -1,31 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import App from "../App";
 import { useMe } from "../hooks/useMe";
 import { logout } from "../lib/api";
 import { dropLegacy, storageKeyFor } from "../state/persist";
 import { PlaygroundProvider } from "../state/PlaygroundContext";
-import { authErrorCopy } from "../lib/authError";
-import { SHARE_HASH_KEY, SignIn } from "./SignIn";
-
-function takeAuthError(): string | null {
-  const url = new URL(window.location.href);
-  const code = url.searchParams.get("auth_error");
-  if (code === null) return null;
-  url.searchParams.delete("auth_error");
-  history.replaceState(null, "", url.pathname + url.search + url.hash);
-  return authErrorCopy(code);
-}
-
-function restoreShareHash(): void {
-  try {
-    const h = sessionStorage.getItem(SHARE_HASH_KEY);
-    if (h === null) return;
-    sessionStorage.removeItem(SHARE_HASH_KEY);
-    if (/^#s=/.test(h) && !window.location.hash) window.location.hash = h;
-  } catch {
-    // blocked storage
-  }
-}
+import { SignIn } from "./SignIn";
 
 function dropLegacyHistory(): void {
   try {
@@ -36,10 +15,8 @@ function dropLegacyHistory(): void {
 }
 
 export function AuthGate() {
-  const [authError] = useState(takeAuthError);
   const legacyDropped = useRef(false);
   const s = useMe((_me) => {
-    restoreShareHash();
     if (!legacyDropped.current) {
       legacyDropped.current = true;
       dropLegacyHistory();
@@ -61,7 +38,7 @@ export function AuthGate() {
       </div>
     );
   }
-  if (s.status === "out") return <SignIn error={authError} />;
+  if (s.status === "out") return <SignIn onSignedIn={s.signIn} />;
 
   const onSignOut = () => {
     // Drop to SignIn even if logout fails: the user asked to leave.

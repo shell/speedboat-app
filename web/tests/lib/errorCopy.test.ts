@@ -12,7 +12,6 @@ test.each([
   ["org_key_missing", "Your organization hasn't added a Parasail API key yet."],
   ["org_key_rejected", "Parasail rejected your organization's API key. An admin needs to replace it."],
   ["model_not_available", "Your organization's key can't use this model. Pick another model."],
-  ["auth_unavailable", "Sign-in service is unavailable. Retry in a moment."],
   ["model_not_found", "This model isn't available. Pick another model."],
   ["upstream_dropped", "The response was cut off upstream. The partial text is kept above."],
   ["stream_interrupted", "Lost the connection mid-response. The partial text is kept above."],

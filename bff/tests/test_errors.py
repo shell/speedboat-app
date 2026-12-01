@@ -85,7 +85,6 @@ def test_error_type_vocabulary_is_the_public_contract():
         "org_key_missing",
         "org_key_rejected",
         "model_not_available",
-        "auth_unavailable",
         "upstream_unavailable",
         "upstream_unreachable",
         "upstream_dropped",

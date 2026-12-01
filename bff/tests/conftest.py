@@ -65,18 +65,12 @@ def make_client():
         *,
         identity: Identity | None = ALICE,
         key: OrgKey | None = ACME_KEY,
-        idp_transport: httpx.AsyncBaseTransport | None = None,
         **overrides,
     ):
         """`identity=None` / `key=None` install no override, so the real dependency runs."""
         registry = CollectorRegistry()
         settings = dataclasses.replace(BASE_SETTINGS, **overrides)
-        app = create_app(
-            settings,
-            registry=registry,
-            transport=httpx.MockTransport(handler),
-            idp_transport=idp_transport,
-        )
+        app = create_app(settings, registry=registry, transport=httpx.MockTransport(handler))
         if identity is not None:
 
             async def _identity(request: Request) -> Identity:

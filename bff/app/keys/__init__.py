@@ -4,7 +4,6 @@ from app.keys.crypto import (
     Sealed,
     SecretCipher,
     key_aad,
-    session_aad,
 )
 
 __all__ = [
@@ -13,5 +12,4 @@ __all__ = [
     "Sealed",
     "SecretCipher",
     "key_aad",
-    "session_aad",
 ]
