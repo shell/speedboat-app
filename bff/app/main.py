@@ -64,7 +64,9 @@ def create_app(
             pool, cipher, workos, verifier, ttl_s=settings.session_ttl_s
         )
         if settings.metrics_port is not None:
-            server, _ = start_http_server(settings.metrics_port, registry=registry)
+            server, _ = start_http_server(
+                settings.metrics_port, addr=settings.metrics_addr, registry=registry
+            )
         try:
             yield
         finally:

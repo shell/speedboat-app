@@ -30,6 +30,7 @@ class Settings:
     workos_issuer: str = ""  # "" = derived from the API base and client id
     app_public_url: str = "http://localhost:8080"
     cookie_secure: bool = False
+    metrics_addr: str = "0.0.0.0"
     key_encryption_key: str = field(default=DEV_KEY_ENCRYPTION_KEY, repr=False)
     session_ttl_s: int = 43200
 
@@ -49,6 +50,7 @@ class Settings:
             faults_enabled=_flag(env.get("BFF_ENABLE_FAULTS", "")),
             prometheus_public_url=env.get("PROMETHEUS_PUBLIC_URL") or None,
             metrics_port=metrics_port or None,
+            metrics_addr=env.get("METRICS_ADDR") or "0.0.0.0",
             log_level=env.get("LOG_LEVEL", "INFO").upper(),
             database_url=env.get("DATABASE_URL") or DEFAULT_DATABASE_URL,
             workos_api_base_url=env.get("WORKOS_API_BASE_URL") or DEFAULT_WORKOS_API_BASE_URL,
@@ -66,6 +68,8 @@ class Settings:
             and settings.workos_api_base_url.startswith("https://")
         ):
             raise ValueError("dev KEY_ENCRYPTION_KEY with a non-dev IdP")
+        if settings.key_encryption_key == DEV_KEY_ENCRYPTION_KEY and settings.cookie_secure:
+            raise ValueError("dev KEY_ENCRYPTION_KEY with COOKIE_SECURE")
         if settings.workos_api_base_url.startswith("https://"):
             for name, url in (
                 ("WORKOS_AUTHORIZE_BASE_URL", settings.workos_authorize_base_url),

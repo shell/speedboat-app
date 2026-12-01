@@ -27,9 +27,33 @@ async def apply_migrations(conn: asyncpg.Connection) -> list[str]:
     return applied
 
 
+async def ensure_app_role(conn: asyncpg.Connection, password: str, role: str = "app_user") -> None:
+    """Create/refresh the non-RLS-bypassing app role (Railway Postgres does not run init.sql).
+
+    DDL cannot take bind params, so the server quotes identifiers and literals.
+    The formatted statements contain the password and must never be logged.
+    """
+    if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)", role):
+        await conn.execute(await conn.fetchval("SELECT format('CREATE ROLE %I', $1::text)", role))
+    await conn.execute(
+        await conn.fetchval(
+            "SELECT format('ALTER ROLE %I WITH LOGIN NOBYPASSRLS NOSUPERUSER PASSWORD %L', "
+            "$1::text, $2::text)",
+            role,
+            password,
+        )
+    )
+    await conn.execute(
+        await conn.fetchval("SELECT format('GRANT USAGE ON SCHEMA public TO %I', $1::text)", role)
+    )
+
+
 async def _run() -> None:
     conn = await asyncpg.connect(os.environ["MIGRATE_DATABASE_URL"])
     try:
+        if pw := os.environ.get("APP_DB_PASSWORD"):
+            await ensure_app_role(conn, pw)
+            print("ensured app role")
         applied = await apply_migrations(conn)
         print(f"applied migrations: {applied}" if applied else "no new migrations")
         if os.environ.get("DEV_SEED") == "true":

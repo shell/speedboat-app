@@ -43,6 +43,7 @@ def test_auth_env_overrides():
             "WORKOS_AUTHORIZE_BASE_URL": "http://localhost:8081",
             "WORKOS_CLIENT_ID": "client_x",
             "COOKIE_SECURE": "true",
+            "KEY_ENCRYPTION_KEY": base64.b64encode(b"k" * 32).decode(),
             "SESSION_TTL_S": "60",
         }
     )
@@ -77,3 +78,18 @@ def test_https_idp_requires_https_authorize_and_issuer(extra, match):
     env = {"WORKOS_API_BASE_URL": "https://api.workos.com", "KEY_ENCRYPTION_KEY": real_kek, **extra}
     with pytest.raises(ValueError, match=match):
         Settings.from_env(env)
+
+
+def test_metrics_addr_default_and_override():
+    assert Settings.from_env({}).metrics_addr == "0.0.0.0"
+    assert Settings.from_env({"METRICS_ADDR": "::"}).metrics_addr == "::"
+
+
+def test_dev_kek_with_secure_cookie_fails_fast():
+    with pytest.raises(ValueError, match="dev KEY_ENCRYPTION_KEY"):
+        Settings.from_env({"COOKIE_SECURE": "true"})
+
+
+def test_real_kek_with_secure_cookie_ok():
+    key = base64.b64encode(b"k" * 32).decode()
+    assert Settings.from_env({"COOKIE_SECURE": "true", "KEY_ENCRYPTION_KEY": key}).cookie_secure
