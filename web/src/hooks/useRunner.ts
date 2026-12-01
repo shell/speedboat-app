@@ -8,6 +8,9 @@ import type { Chat } from "../state/types";
 
 type InFlight = { controller: AbortController; variantId: string };
 
+/** How a run ended, for callers that wait on it (the activity simulation). */
+export type RunResult = { status: "done" | "stopped" } | { status: "error"; error: ApiErrorShape };
+
 function chatIsStreaming(c: Chat): boolean {
   return c.turns.some((t) => t.variants.some((v) => v.status === "streaming"));
 }
@@ -29,7 +32,7 @@ export function useRunner(faults: Faults, models: Model[]) {
   useEffect(() => () => inflight.current?.controller.abort(), []);
 
   const run = useCallback(
-    async (variantId: string, requestId: string, chat: Chat, messages: ChatMessage[]) => {
+    async (variantId: string, requestId: string, chat: Chat, messages: ChatMessage[]): Promise<RunResult> => {
       const controller = new AbortController();
       inflight.current = { controller, variantId };
       setStreaming(true);
@@ -63,10 +66,11 @@ export function useRunner(faults: Faults, models: Model[]) {
               : { durationMs },
           });
           dispatch({ type: "variant/finish", variantId, status: "done", now: Date.now() });
-        } else {
-          dispatch({ type: "variant/meta", variantId, meta: { durationMs } });
-          dispatch({ type: "variant/finish", variantId, status: "stopped", now: Date.now() });
+          return { status: "done" };
         }
+        dispatch({ type: "variant/meta", variantId, meta: { durationMs } });
+        dispatch({ type: "variant/finish", variantId, status: "stopped", now: Date.now() });
+        return { status: "stopped" };
       } catch (e) {
         const error: ApiErrorShape =
           e instanceof ApiError
@@ -80,6 +84,7 @@ export function useRunner(faults: Faults, models: Model[]) {
               };
         dispatch({ type: "variant/meta", variantId, meta: { durationMs: elapsed() } });
         dispatch({ type: "variant/finish", variantId, status: "error", error, now: Date.now() });
+        return { status: "error", error };
       } finally {
         if (inflight.current?.variantId === variantId) {
           inflight.current = null;
@@ -93,10 +98,11 @@ export function useRunner(faults: Faults, models: Model[]) {
   // The ref check is synchronous, so a double Enter can't start two requests before React re-renders.
   const busy = useCallback(() => inflight.current !== null || chatIsStreaming(activeChat), [activeChat]);
 
+  /** Starts a run; resolves when it ends, or to null when it could not start (empty text, no model, busy). */
   const send = useCallback(
-    (text: string) => {
+    (text: string): Promise<RunResult | null> => {
       const user = text.trim();
-      if (!user || !activeChat.model || busy()) return;
+      if (!user || !activeChat.model || busy()) return Promise.resolve(null);
       const messages = buildMessages(activeChat.turns, activeChat.systemPrompt, user);
       const variantId = crypto.randomUUID();
       const requestId = newRequestId();
@@ -109,7 +115,7 @@ export function useRunner(faults: Faults, models: Model[]) {
         promptTokensEstimate: promptEstimate(messages),
         now: Date.now(),
       });
-      void run(variantId, requestId, activeChat, messages);
+      return run(variantId, requestId, activeChat, messages);
     },
     [activeChat, busy, dispatch, run],
   );

@@ -3,6 +3,7 @@ import type { Faults, Me } from "./lib/api";
 import { useConfig } from "./hooks/useConfig";
 import { useModels } from "./hooks/useModels";
 import { useRunner } from "./hooks/useRunner";
+import { useSimulation } from "./hooks/useSimulation";
 import { usePlayground } from "./state/PlaygroundContext";
 import { Composer } from "./components/Composer";
 import { EmptyState } from "./components/EmptyState";
@@ -39,6 +40,20 @@ function AppView({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const composer = useRef<HTMLTextAreaElement>(null);
   const toast = useToast();
   const [shareInvalid, setShareInvalid] = useState(false);
+
+  // The simulation loop reads the chat after each response, so it needs the latest one.
+  const chatRef = useRef(activeChat);
+  chatRef.current = activeChat;
+  const simulation = useSimulation({
+    send: runner.send,
+    stopRun: runner.stop,
+    lastReply: () => {
+      const last = chatRef.current.turns[chatRef.current.turns.length - 1];
+      return last?.variants[last.activeIdx]?.content ?? "";
+    },
+    setDraft: (text) => dispatch({ type: "chat/setDraft", text }),
+    onEnd: toast,
+  });
 
   // Import a share link once on startup. The ref guards StrictMode's double effect run, and the
   // hash is cleared before decoding so a reload never imports twice.
@@ -175,7 +190,18 @@ function AppView({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           canSend={activeChat.model !== ""}
           hint={hint}
         />
-        <Footer config={config} faults={faults} onFaults={setFaults} />
+        <Footer
+          config={config}
+          faults={faults}
+          onFaults={setFaults}
+          simulation={{
+            running: simulation.running,
+            // Needs a model, and starts from an idle composer.
+            canStart: activeChat.model !== "" && !runner.streaming,
+            onStart: simulation.start,
+            onStop: simulation.stop,
+          }}
+        />
       </main>
     </div>
   );

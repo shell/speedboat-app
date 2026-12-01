@@ -1,8 +1,4 @@
-const SUGGESTIONS = [
-  "Explain prompt caching in 3 bullets.",
-  "Write a Python function that retries an HTTP call with exponential backoff.",
-  "When should I fine-tune instead of writing a longer system prompt?",
-];
+import { STARTER_PROMPTS as SUGGESTIONS } from "../lib/simulate";
 
 export function EmptyState({ onPick }: { onPick(text: string): void }) {
   return (

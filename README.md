@@ -42,6 +42,12 @@ The app footer has two links to Prometheus graph views:
   output tokens/s, generation speed (tokens/s per stream), spend per hour
   (all by model), and cost per answer.
 
+To put traffic on them, click **Simulate user activity** in the footer: the
+app keeps sending a follow-up picked from the previous reply, a random 1 to 7
+seconds after each response, until you click **Stop simulation**. Combined with the fault
+panel it also produces error traffic: retryable errors (429, 503) keep it going;
+a non-retryable one (401) stops it with a message.
+
 The Prometheus UI has no panel titles, so each Parasail panel plots a
 recording rule whose name says what it shows
 (`model:llm_cost_usd_per_hour:rate5m`). To print both URLs:

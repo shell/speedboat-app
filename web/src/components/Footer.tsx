@@ -9,9 +9,10 @@ export function faultBadge(f: Faults): string | null {
   return parts.length ? `Faults on: ${parts.join(", ")}` : null;
 }
 
-type Props = { config: AppConfig; faults: Faults; onFaults(f: Faults): void };
+type Simulation = { running: boolean; canStart: boolean; onStart(): void; onStop(): void };
+type Props = { config: AppConfig; faults: Faults; onFaults(f: Faults): void; simulation: Simulation };
 
-export function Footer({ config, faults, onFaults }: Props) {
+export function Footer({ config, faults, onFaults, simulation }: Props) {
   const [open, setOpen] = useState(false);
   const badge = faultBadge(faults);
   return (
@@ -31,6 +32,22 @@ export function Footer({ config, faults, onFaults }: Props) {
           <a className="footer-link" href={config.parasailDashboardUrl} target="_blank" rel="noreferrer">
             Parasail usage
           </a>
+        )}
+        {simulation.running ? (
+          <button type="button" className="footer-link footer-sim is-running" onClick={simulation.onStop}>
+            <span className="dot" aria-hidden="true" />
+            Stop simulation
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="footer-link footer-sim"
+            disabled={!simulation.canStart}
+            title="Sends follow-ups picked from each reply, 1 to 7 seconds apart, until stopped"
+            onClick={simulation.onStart}
+          >
+            Simulate user activity
+          </button>
         )}
         {config.faultsEnabled && (
           <button
