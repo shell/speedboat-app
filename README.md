@@ -198,6 +198,65 @@ as a redirect URI in WorkOS. The BFF refuses to start with the dev master key
 when `WORKOS_API_BASE_URL` starts with `https://`. All variables are listed in
 [`.env.example`](.env.example).
 
+## Deploy to Railway
+
+A hosted demo of the same stack (mock Parasail, `dev-idp`, seeded orgs), declared in
+[`.railway/railway.ts`](.railway/railway.ts) (Railway Infrastructure as Code; `railway.json` is deprecated).
+`railway.ts` is not type-checked locally. Not applied yet: the first `config plan` is where the unverified
+reference strings get checked (the file marks them).
+
+Prerequisites: `gh`, the Railway CLI (`brew install railway`, then `railway login`), a GitHub repo for this code,
+and the Railway GitHub app with access to it. Set `REPO` in `.railway/railway.ts` to `<owner>/<repo>`.
+
+From the repo root, once:
+
+1. `railway init` (or `railway link` to an existing project).
+2. `railway config plan`. Check the rendered `DATABASE_URL`, `APP_PUBLIC_URL`, `WORKOS_API_KEY` and
+   `DEV_IDP_REDIRECT_URIS`. If raw `${{...}}` references are rejected, set that variable with `railway variables`
+   and mark it `preserve()` in the file.
+3. `railway config apply`.
+4. Set the secrets (the values are generated inline, never printed):
+   ```bash
+   railway variables --service app --set "KEY_ENCRYPTION_KEY=$(openssl rand -base64 32)" --set "APP_DB_PASSWORD=$(openssl rand -hex 24)"
+   railway variables --service dev-idp --set "DEV_IDP_CLIENT_SECRET=$(openssl rand -hex 24)"
+   ```
+   Do not change `KEY_ENCRYPTION_KEY` after the first seed (see "Switch to real WorkOS").
+5. Generate public domains for `web`, `dev-idp` and `prometheus` (dashboard, or `railway domain --service <name>`;
+   the CLI form is unverified). Generated domains are not part of the file.
+6. Redeploy `app` and `dev-idp` so they pick up the domains and secrets. Pushes to `master` redeploy everything.
+
+Verify: sign in as alice, bob and carol; chat streams; the `sb_session` cookie is `Secure`; the app role is
+unprivileged (`select rolbypassrls from pg_roles where rolname = 'app_user'` returns `f`); the Prometheus target
+`app.railway.internal:9464` is UP.
+
+| Service | Variable | Value |
+|---|---|---|
+| app | `APP_PUBLIC_URL` | `https://${{web.RAILWAY_PUBLIC_DOMAIN}}` |
+| app | `COOKIE_SECURE` | `true` |
+| app | `WORKOS_API_BASE_URL` | `http://dev-idp.railway.internal:8081` |
+| app | `WORKOS_AUTHORIZE_BASE_URL` | `https://${{dev-idp.RAILWAY_PUBLIC_DOMAIN}}` |
+| app | `WORKOS_CLIENT_ID` / `WORKOS_API_KEY` | `client_dev` / `${{dev-idp.DEV_IDP_CLIENT_SECRET}}` |
+| app | `PROMETHEUS_PUBLIC_URL` | `https://${{prometheus.RAILWAY_PUBLIC_DOMAIN}}` |
+| app | `MIGRATE_DATABASE_URL` | the Postgres superuser URL (migrate only) |
+| app | `DATABASE_URL` | `app_user` URL built from `APP_DB_PASSWORD` and the `postgres` `PG*` variables |
+| dev-idp | `DEV_IDP_ISSUER` | `http://dev-idp.railway.internal:8081/user_management/client_dev` |
+| dev-idp | `DEV_IDP_REDIRECT_URIS` | `https://${{web.RAILWAY_PUBLIC_DOMAIN}}/api/auth/callback` |
+| web | `BFF_UPSTREAM` | `app.railway.internal:8000` |
+
+Demo caveats (intentional):
+- Anyone with the URL can sign in as alice, bob or carol. The mock spends nothing.
+- `BFF_ENABLE_FAULTS=true` stays on as part of the observability showcase.
+- Prometheus is public with no auth and no volume; history resets on redeploy.
+- Redeploying `dev-idp` rotates its signing keys and forgets refresh tokens, so signed-in users must sign in again.
+
+To go real, change env vars only: set the `WORKOS_*` values, `PARASAIL_BASE_URL`, `DEV_SEED=false` and
+`BFF_ENABLE_FAULTS=false` (see the two sections above), then remove `mock` and `dev-idp` from `railway.ts`.
+
+Known trade-offs:
+- `preDeploy` runs with the app's variables, so the superuser `MIGRATE_DATABASE_URL` sits in the app's env,
+  although the app never connects with it. RLS here guards against application bugs, not a compromised process.
+- No watch patterns exist, so every push redeploys every service.
+
 ## The deliberate mock change
 
 `mock/` is a vendored copy of `speedboat-pub/backend` with one change: the
@@ -211,13 +270,16 @@ real API is unaffected.
 
 ```
 web/              React + TS SPA (Vite build): src/, tests/ (mirrors src/), nginx.conf, Dockerfile
+web/nginx/        nginx template (upstream and resolver from env) and its entrypoint hook
 bff/              FastAPI BFF: routes/ (HTTP only), chat/ (ChatService, RelayStream), parasail/ (client,
                   catalog, error + SSE mapping), auth/ (WorkOS client, JWT verify, sessions), keys/
                   (AES-GCM, org key service), db/ (pool, org_tx, migrations, dev seed), obs/ (logs,
                   request ID, metrics, middleware, dashboard link), errors.py (ApiError, ErrorType); tests/
 dev-idp/          Dev-only WorkOS-shaped identity provider (seed users, JWKS); its README lists deltas from WorkOS
 ops/postgres/     init.sql: creates the unprivileged app_user role and the test database
-ops/prometheus/   prometheus.yml, rules.yml (recording + alert rules), rules.test.yml (promtool)
+ops/prometheus/   prometheus.yml, rules.yml (recording + alert rules), rules.test.yml (promtool);
+                  Dockerfile + prometheus.railway.yml for the Railway deploy
+.railway/         railway.ts: Railway Infrastructure as Code (see "Deploy to Railway")
 mock/             vendored mock (one change, above)
 scripts/          check-stream.sh
 docs/superpowers/ design spec and implementation plan

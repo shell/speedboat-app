@@ -98,6 +98,14 @@ Claude Code, used heavily.
   - Token deltas batched per animation frame.
   - At 100×: server-side history, request-level spend caps, and a Postgres pool sized for session reads on every request.
 
+## Railway deploy (declared, not yet applied)
+
+- **Kept nginx** as the same-origin proxy: the session cookie is `SameSite=Lax` on `/api`, the BFF checks `Origin` against `APP_PUBLIC_URL`, and the SPA calls relative URLs. Railway cannot route by path across services, and separate domains would need CORS and weaker cookies.
+- **IaC, not `railway.json`:** Config as Code is deprecated, so the deploy is `.railway/railway.ts` (`railway config plan` / `apply`). It has no keys for Dockerfile path or watch patterns, so each service's `rootDirectory` holds its Dockerfile and every push redeploys every service.
+- **Trade-off (RLS):** Railway Postgres has no init scripts, so `migrate` creates `app_user` (NOBYPASSRLS) itself. That puts the superuser URL in the app's env, because `preDeploy` uses the service's variables. The app never connects with it.
+- **Demo-only choices:** public sign-in as seeded users via `dev-idp`, the mock upstream, fault injection left on, and a public unauthenticated Prometheus with no volume.
+- **Status:** not applied yet. The raw `${{...}}` references in `railway.ts` are unverified until the first `railway config plan`; the first apply is Task 5 of the deploy plan.
+
 ## Anything you want a reviewer to know
 
 Start with `README.md` → "Try it" and "Error drill". The fault panel makes every error state one click away.
