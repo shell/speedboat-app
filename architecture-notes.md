@@ -2,8 +2,10 @@
 
 ## At a glance
 
-- **Path(s) shipped:** Path 1, Model Playground (plus the compare-after-re-run and running-cost stretch items), the Observability extension, and a second extension: user auth with multi-tenant, org-owned Parasail keys.
-- **Stack (frontend, backend, DB, hosting):** React + TypeScript SPA served by nginx. Vite is only the compiler; runtime deps are `react`, `react-dom` and `react-markdown`. Python FastAPI BFF (httpx, `asyncpg`, `pyjwt`, `cryptography`, `prometheus_client`). Postgres 17 for orgs, users, sessions and encrypted org keys (chat history is still browser `localStorage`). A `dev-idp` service that mirrors the WorkOS User Management API, so the stack runs offline. Prometheus with alert rules. Docker Compose.
+- **Path(s) shipped:** Path 1, Model Playground, the Observability extension, and a second extension: user auth with multi-tenant, org-owned Parasail keys.
+
+
+- **Stack (frontend, backend, DB, hosting):** React + TypeScript SPA served by nginx. Python FastAPI BFF. Postgres 17 for orgs, users, sessions and encrypted org keys. A `dev-idp` service that mirrors the WorkOS User Management API, so the stack runs offline. Prometheus with alert rules.
 - **What's available via preview URL vs local-only:** Local only. Sign-in is wired for WorkOS, but I never ran against it (see Auth), so a public deploy would be its first real test.
 - **Estimated production-readiness, 1–10:** **5.** It was 4, held down mainly by "no user identity". Auth and tenancy now exist: server-side sessions, an IdP boundary, org-owned keys encrypted at rest, per-org spend attribution in the logs, RLS under the key table. That is worth one point, not two, because: the real WorkOS path was never run (only the offline mirror), no rate limiting or quotas (a member can still burn the org's key), no auto-retry, chat history is browser-only, one process, root containers, no TLS, no key rotation story beyond one KEK, a single-region Postgres with no backups, and the real Parasail API was never exercised.
 
