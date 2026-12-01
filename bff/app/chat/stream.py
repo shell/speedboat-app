@@ -77,6 +77,11 @@ async def relay_stream(
             async with aclosing(stream.events()) as events:
                 async for event in events:
                     match event:
+                        case Done() if drop_after is not None:
+                            # The answer was shorter than N: still inject the drop (in place of [DONE]),
+                            # so the fault fires on every request while it is set.
+                            stats.injected = True
+                            break
                         case Done():
                             stats.outcome = StreamOutcome.COMPLETED
                             final = True

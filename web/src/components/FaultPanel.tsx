@@ -57,7 +57,10 @@ export function FaultPanel({ faults, onChange }: Props) {
       >
         Clear faults
       </button>
-      <p className="fault-note">Faults stay on for every request until cleared.</p>
+      <p className="fault-note">
+        Faults stay on for every request until cleared. A drop cuts the answer after N chunks, or at its end if it
+        is shorter.
+      </p>
     </div>
   );
 }

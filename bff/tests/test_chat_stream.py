@@ -85,6 +85,26 @@ async def test_drop_after_cuts_stream():
 
 
 @pytest.mark.anyio
+async def test_drop_after_beyond_answer_length_still_drops_at_the_end():
+    """N larger than the answer: relay every chunk, then the drop error instead of [DONE] (the fault always fires)."""
+
+    async def agen():
+        for i in range(3):
+            yield frame(content(str(i)))
+        yield frame("[DONE]")
+
+    response = httpx.Response(200, content=agen())
+    upstream = ChatStream(response)
+    gen, stats, finished = run(upstream, drop_after=10)
+    got = await collect(gen)
+    assert [json.loads(p) for p in got[:3]] == [content("0"), content("1"), content("2")]
+    assert len(got) == 4 and "[DONE]" not in got
+    assert json.loads(got[3])["error"]["type"] == "upstream_dropped"
+    assert stats.injected is True and stats.outcome == "upstream_dropped" and stats.chunks == 3
+    assert finished == [stats] and response.is_closed
+
+
+@pytest.mark.anyio
 async def test_ttft_and_usage_captured():
     now = [0.0]
 

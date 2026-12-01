@@ -103,7 +103,8 @@ the last turn, `/` focus the composer.
 
 Click "Fault injection" in the footer (shown only when
 `BFF_ENABLE_FAULTS=true`). Pick a simulated upstream status (429, 500, 503,
-401, 404) or "Drop after N chunks", then send. Faults stay on until you click
+401, 404) or "Drop after N chunks", then send (if the answer is shorter than N
+chunks, the drop happens at its end instead of `[DONE]`). Faults stay on until you click
 "Clear faults". Each error shows copy for that case, the request ID, and Retry
 when the error is retryable. The same faults are available as headers:
 
