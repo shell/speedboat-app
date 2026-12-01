@@ -202,11 +202,13 @@ when `WORKOS_API_BASE_URL` starts with `https://` or `COOKIE_SECURE=true`. All v
 
 A hosted demo of the same stack (mock Parasail, `dev-idp`, seeded orgs), declared in
 [`.railway/railway.ts`](.railway/railway.ts) (Railway Infrastructure as Code; `railway.json` is deprecated).
-`railway.ts` is not type-checked locally. Not applied yet: the first `config plan` is where the unverified
-reference strings get checked (the file marks them).
+`railway.ts` is not type-checked locally. `railway config plan` accepts the raw `${{service.VAR}}` reference
+strings as literal values; Railway resolves them at deploy time.
 
 Prerequisites: `gh`, the Railway CLI (`brew install railway`, then `railway login`), a GitHub repo for this code,
 and the Railway GitHub app with access to it. Set `REPO` in `.railway/railway.ts` to `<owner>/<repo>`.
+`pnpm install` at the repo root installs the `railway` SDK that `config plan`/`apply` evaluate the file with
+(the root `package.json` is deploy tooling only; no service build uses it).
 
 From the repo root, once:
 

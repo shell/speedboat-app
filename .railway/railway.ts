@@ -1,7 +1,7 @@
 // Railway Infrastructure as Code for the speedboat demo stack.
 // Spec: docs/superpowers/specs/2026-12-01-railway-deploy-design.md
 //
-// Not type-checked locally (no package.json or tsconfig here on purpose). Apply from the repo root:
+// Not type-checked locally. `pnpm install` at the repo root provides the `railway` SDK it imports. Apply from the repo root:
 //   railway config plan     # shows the rendered values; read it before applying
 //   railway config apply
 //
