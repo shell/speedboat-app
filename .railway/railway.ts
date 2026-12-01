@@ -15,6 +15,11 @@ import { defineRailway, github, postgres, preserve, project, service } from "rai
 
 const REPO = "shell/speedboat-app";
 const BRANCH = "master";
+// Custom domain for the web service (CNAME at the DNS provider, DNS-only). The app's APP_PUBLIC_URL must
+// name exactly one origin: session cookie, Origin check and the OAuth redirect_uri all derive from it.
+const PUBLIC_HOST = "speedboat.penk.in";
+// Railway-generated domain of the web service (`railway domain --service web`).
+const GENERATED_WEB_HOST = "web-production-6553bd93.up.railway.app";
 
 export default defineRailway(() => {
   const db = postgres("postgres");
@@ -23,6 +28,7 @@ export default defineRailway(() => {
   const web = service("web", {
     source: github(REPO, { branch: BRANCH, rootDirectory: "web" }),
     healthcheck: "/",
+    domains: [{ domain: PUBLIC_HOST, port: 80 }],
     env: {
       PORT: "80",
       BFF_UPSTREAM: "app.railway.internal:8000",
@@ -50,7 +56,11 @@ export default defineRailway(() => {
       DEV_IDP_CLIENT_SECRET: preserve(),
       DEV_IDP_ISSUER: "http://dev-idp.railway.internal:8081/user_management/client_dev",
       // unverified until `railway config plan`: raw reference to web's generated domain
-      DEV_IDP_REDIRECT_URIS: "https://${{web.RAILWAY_PUBLIC_DOMAIN}}/api/auth/callback",
+      // Both hosts while the custom domain is being switched in; comma-separated. Literal on purpose:
+      // once web has a custom domain, ${{web.RAILWAY_PUBLIC_DOMAIN}} resolves to it, not the generated one.
+      DEV_IDP_REDIRECT_URIS:
+        "https://" + GENERATED_WEB_HOST + "/api/auth/callback," +
+        "https://" + PUBLIC_HOST + "/api/auth/callback",
       DEV_IDP_ACCESS_TTL: "300",
     },
   });
