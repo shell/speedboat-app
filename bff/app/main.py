@@ -13,7 +13,7 @@ from .chat.service import ChatService
 from .chat.telemetry import init_outcome_series
 from .error_handlers import ErrorBoundaryMiddleware, install_error_handlers
 from .obs.logging import configure_logging
-from .obs.metrics import OTHER_LABEL, Metrics, upstream_result_counter
+from .obs.metrics import OTHER_LABEL, Metrics, upstream_result_hook
 from .obs.middleware import ObservabilityMiddleware
 from .obs.request_id import request_id_var
 from .parasail import ENDPOINTS, TRACKED_STATUSES, Catalogs, ParasailClient
@@ -37,7 +37,7 @@ def create_app(
         settings.parasail_base_url,
         transport=transport,
         request_id=request_id_var.get,
-        on_result=upstream_result_counter(metrics, ENDPOINTS, TRACKED_STATUSES),
+        on_result=upstream_result_hook(metrics, ENDPOINTS, TRACKED_STATUSES),
     )
     catalogs = Catalogs(parasail, on_model=lambda model: init_outcome_series(metrics, model))
     init_outcome_series(metrics, OTHER_LABEL)

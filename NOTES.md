@@ -19,7 +19,7 @@ Auth and multi-tenancy extension (spec, 11 reviewed tasks, verification): `TODO(
   - Request IDs: the client's `X-Request-ID` is kept if it is valid; otherwise nginx mints one. The ID is carried from the nginx edge through the BFF to upstream, appears on every JSON log line, and is returned in error envelopes and the UI.
   - Logs: JSON access logs from nginx and from the BFF, plus one `chat.stream_end` summary per stream (outcome, TTFT, duration, tokens, cost, error type, injected).
   - Metrics: Prometheus `/metrics` on an internal-only port, covering HTTP, upstream status, TTFT, stream duration, outcomes, tokens, cost and active streams.
-  - Prometheus: recording rules, four alert rules, and a six-panel dashboard link in the app footer.
+  - Prometheus: recording rules, six alert rules (including Parasail latency and spend), and two dashboard links in the app footer: service health and Parasail usage (per-model traffic, success, tokens/s, spend, cost per answer; Parasail's own response time).
   - Fault injection (dev only): `X-Debug-Simulate` and `X-Debug-Drop-After`, plus a UI panel, so the error states and alerts can be exercised on demand.
 
 - **User auth and multi-tenant, org-owned keys** (second extension, added after the first was done).

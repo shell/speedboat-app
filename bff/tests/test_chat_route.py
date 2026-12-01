@@ -101,6 +101,8 @@ def test_pre_stream_404_is_json(make_client):
     assert r.json()["error"]["type"] == "model_not_found"
     assert r.json()["error"]["request_id"] == r.headers["X-Request-ID"]
     assert registry.get_sample_value("upstream_requests_total", {"endpoint": "chat", "status": "404"}) == 1
+    # The app wires the response-time histogram too: an error response is still a response.
+    assert registry.get_sample_value("upstream_request_duration_seconds_count", {"endpoint": "chat"}) == 1
 
 
 def test_missing_done_emits_error_event(make_client):

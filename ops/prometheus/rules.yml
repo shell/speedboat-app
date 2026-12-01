@@ -12,6 +12,45 @@ groups:
         expr: histogram_quantile(0.50, sum by (le, model) (rate(llm_ttft_seconds_bucket[5m])))
       - record: model:llm_ttft_seconds:p95_5m
         expr: histogram_quantile(0.95, sum by (le, model) (rate(llm_ttft_seconds_bucket[5m])))
+  # Parasail-facing series for the "Parasail usage" dashboard. Each panel queries one of these,
+  # so the series name says what the panel shows (the Prometheus UI has no panel titles).
+  - name: parasail
+    rules:
+      # Calls to Parasail per second by endpoint (models, chat) and status (HTTP code, or "error").
+      - record: endpoint_status:upstream_requests:rate1m
+        expr: sum by (endpoint, status) (rate(upstream_requests_total[1m]))
+      # Parasail's own response time (chat: until headers; models: until the body), apart from the BFF.
+      - record: endpoint:upstream_request_duration_seconds:p50_5m
+        expr: histogram_quantile(0.50, sum by (le, endpoint) (rate(upstream_request_duration_seconds_bucket[5m])))
+      - record: endpoint:upstream_request_duration_seconds:p95_5m
+        expr: histogram_quantile(0.95, sum by (le, endpoint) (rate(upstream_request_duration_seconds_bucket[5m])))
+      - record: model:llm_streams:rate5m
+        expr: sum by (model) (rate(llm_stream_outcomes_total[5m]))
+      # Share of streams that finished, by model. A user pressing Stop is not a failure, so it is left out.
+      - record: model:llm_stream_success_ratio:rate5m
+        expr: |
+          sum by (model) (rate(llm_stream_outcomes_total{outcome="completed"}[5m]))
+          /
+          sum by (model) (rate(llm_stream_outcomes_total{outcome!="client_aborted"}[5m]))
+      - record: model:llm_output_tokens_per_second:rate5m
+        expr: sum by (model) (rate(llm_tokens_total{kind="completion"}[5m]))
+      # Generation speed: output tokens per second of streaming. Approximate: stopped and dropped
+      # streams add time but report no tokens (usage arrives only with the last chunk).
+      - record: model:llm_generation_tokens_per_second:rate5m
+        expr: |
+          sum by (model) (rate(llm_tokens_total{kind="completion"}[5m]))
+          /
+          sum by (model) (rate(llm_stream_duration_seconds_sum[5m]))
+      - record: model:llm_cost_usd_per_hour:rate5m
+        expr: sum by (model) (rate(llm_cost_usd_total[5m])) * 3600
+      # Cost per finished answer. Cost comes from usage, which only completed streams carry.
+      - record: job:llm_cost_usd_per_answer:rate5m
+        expr: |
+          sum(rate(llm_cost_usd_total[5m]))
+          /
+          sum(rate(llm_stream_outcomes_total{outcome="completed"}[5m]))
+      - record: job:llm_cost_usd_per_hour:rate15m
+        expr: sum(rate(llm_cost_usd_total[15m])) * 3600
   - name: alerts
     rules:
       - alert: UpstreamErrorRateHigh
@@ -45,3 +84,17 @@ groups:
           severity: ticket
         annotations:
           summary: "Parasail rejected an org's API key (401): the org's admin needs to replace it; check chat.stream_end / http.request logs by org_id."
+      - alert: UpstreamLatencyHigh
+        expr: endpoint:upstream_request_duration_seconds:p95_5m{endpoint="chat"} > 1.5
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Parasail p95 time to response headers above 1.5s for 5m: the slowness is upstream, not in the BFF. If TTFTp95High fires without this, look at the BFF or the wait for the first token."
+      - alert: SpendRateHigh
+        expr: job:llm_cost_usd_per_hour:rate15m > 5
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Parasail spend above $5/hour for 15m (a budget placeholder): check model:llm_cost_usd_per_hour:rate5m for which model, and chat.stream_end logs by org_id for who."

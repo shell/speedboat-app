@@ -23,7 +23,7 @@ DEFAULT_LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20,
 SIMULATE_QUERY_PARAM = "_simulate"
 
 # Labels for upstream_requests_total{endpoint, status}. These are the labels the client
-# reports; the app pre-creates the statuses (via obs.metrics.upstream_result_counter)
+# reports; the app pre-creates the statuses (via obs.metrics.upstream_result_hook)
 # so alerts see the first 401/429/5xx as a 0 -> 1 step.
 ENDPOINT_MODELS = "models"
 ENDPOINT_CHAT = "chat"

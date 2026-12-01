@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchConfig, type AppConfig } from "../lib/api";
 
-const FALLBACK: AppConfig = { faultsEnabled: false, dashboardUrl: null };
+const FALLBACK: AppConfig = { faultsEnabled: false, dashboardUrl: null, parasailDashboardUrl: null };
 const RETRY_MS = 5000;
 const MAX_RETRIES = 12;
 
@@ -18,7 +18,7 @@ export function useConfig(): AppConfig {
       fetchConfig({ signal: ac.signal }).then((c) => {
         if (ac.signal.aborted) return;
         setConfig(c);
-        const empty = !c.faultsEnabled && c.dashboardUrl === null;
+        const empty = !c.faultsEnabled && c.dashboardUrl === null && c.parasailDashboardUrl === null;
         if (empty && left > 0) timer = setTimeout(() => load(left - 1), RETRY_MS);
       });
     };

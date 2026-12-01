@@ -31,11 +31,20 @@ a demo database with four users, and turn dev fault injection on.
 The BFF (`app:8000`) and its metrics endpoint (`app:9464`) are internal to
 the compose network. The browser only talks to nginx on `:8080`.
 
-### Metrics dashboard
+### Metrics dashboards
 
-The footer "Metrics" link opens a six-panel Prometheus graph view: chat
-requests/s by status, upstream error ratio, TTFT p50/p95, stream outcomes,
-active streams, spend per minute. To print the same URL:
+The app footer has two links to Prometheus graph views:
+
+- **Service health** (six panels): chat requests/s by status, upstream error
+  ratio, TTFT p50/p95, stream outcomes, active streams, spend per minute.
+- **Parasail usage** (nine panels): calls to Parasail by endpoint and status,
+  Parasail's own response time p50/p95, streams/s, success ratio, TTFT p95,
+  output tokens/s, generation speed (tokens/s per stream), spend per hour
+  (all by model), and cost per answer.
+
+The Prometheus UI has no panel titles, so each Parasail panel plots a
+recording rule whose name says what it shows
+(`model:llm_cost_usd_per_hour:rate5m`). To print both URLs:
 
 ```bash
 docker compose exec app python -m app.obs.dashboard

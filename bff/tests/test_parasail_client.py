@@ -14,7 +14,13 @@ def make(handler, *, request_id=None, results=None):
     if request_id is not None:
         kwargs["request_id"] = request_id
     if results is not None:
-        kwargs["on_result"] = lambda endpoint, status: results.append((endpoint, status))
+        def record(endpoint, status, seconds):
+            # Response time is reported for every response and never for a transport failure.
+            assert (seconds is None) == (status == "error")
+            assert seconds is None or seconds >= 0
+            results.append((endpoint, status))
+
+        kwargs["on_result"] = record
     return ParasailClient(http, **kwargs)
 
 
@@ -113,7 +119,7 @@ async def test_raising_result_hook_closes_streamed_response_and_propagates():
     def handler(request):
         return httpx.Response(200, stream=Body(), headers={"content-type": "text/event-stream"})
 
-    def hook(endpoint, status):
+    def hook(endpoint, status, seconds):
         raise RuntimeError("hook failed")
 
     http = httpx.AsyncClient(base_url="http://upstream.test", transport=httpx.MockTransport(handler))

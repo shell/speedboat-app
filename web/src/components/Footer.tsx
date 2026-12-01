@@ -24,7 +24,12 @@ export function Footer({ config, faults, onFaults }: Props) {
       <div className="column footer-bar">
         {config.dashboardUrl && (
           <a className="footer-link" href={config.dashboardUrl} target="_blank" rel="noreferrer">
-            Metrics
+            Service health
+          </a>
+        )}
+        {config.parasailDashboardUrl && (
+          <a className="footer-link" href={config.parasailDashboardUrl} target="_blank" rel="noreferrer">
+            Parasail usage
           </a>
         )}
         {config.faultsEnabled && (

@@ -30,7 +30,7 @@ export function toShape(e: ApiError): ApiErrorShape {
 
 export type Pricing = { input_per_mtok_usd: number; output_per_mtok_usd: number };
 export type Model = { id: string; context_length?: number; capabilities?: string[]; pricing?: Pricing };
-export type AppConfig = { faultsEnabled: boolean; dashboardUrl: string | null };
+export type AppConfig = { faultsEnabled: boolean; dashboardUrl: string | null; parasailDashboardUrl: string | null };
 export type Faults = { simulate: number | null; dropAfter: number | null };
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 export type ChatRequestBody = {
@@ -241,14 +241,15 @@ export async function revokeOrgKey(opts: Pick<FetchOpts, "fetchImpl"> = {}): Pro
 }
 
 export async function fetchConfig(opts: FetchOpts = {}): Promise<AppConfig> {
-  const fallback: AppConfig = { faultsEnabled: false, dashboardUrl: null };
+  const fallback: AppConfig = { faultsEnabled: false, dashboardUrl: null, parasailDashboardUrl: null };
   try {
     const res = await (opts.fetchImpl ?? fetch)("/api/config", { signal: opts.signal });
     if (!res.ok) return fallback;
-    const j = (await res.json()) as { faults_enabled?: unknown; dashboard_url?: unknown };
+    const j = (await res.json()) as { faults_enabled?: unknown; dashboard_url?: unknown; parasail_dashboard_url?: unknown };
     return {
       faultsEnabled: j.faults_enabled === true,
       dashboardUrl: typeof j.dashboard_url === "string" ? j.dashboard_url : null,
+      parasailDashboardUrl: typeof j.parasail_dashboard_url === "string" ? j.parasail_dashboard_url : null,
     };
   } catch {
     return fallback;

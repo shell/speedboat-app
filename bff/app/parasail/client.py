@@ -1,3 +1,4 @@
+import time
 from collections.abc import Callable
 
 import httpx
@@ -18,10 +19,12 @@ from .constants import (
 from .errors import normalize_upstream_error, transport_error, unexpected_models_body
 from .stream import ChatStream
 
-# Result hook: called exactly once per send with (endpoint label, status label). The status is the
-# HTTP status code as a string (any status, not only TRACKED_STATUSES) or TRANSPORT_ERROR_STATUS when
-# the request never produced a response. A hook must not raise.
-ResultHook = Callable[[str, str], None]
+# Result hook: called exactly once per send with (endpoint label, status label, seconds). The status is
+# the HTTP status code as a string (any status, not only TRACKED_STATUSES) or TRANSPORT_ERROR_STATUS when
+# the request never produced a response. Seconds is how long Parasail took to answer: until the response
+# headers for a streamed chat, until the full body for the models list; None when there was no response
+# (a connect or read failure's time measures our timeout, not Parasail). A hook must not raise.
+ResultHook = Callable[[str, str, float | None], None]
 
 
 class ParasailClient:
@@ -34,7 +37,7 @@ class ParasailClient:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         request_id: Callable[[], str | None] = lambda: None,
-        on_result: ResultHook = lambda endpoint, status: None,
+        on_result: ResultHook = lambda endpoint, status, seconds: None,
     ) -> "ParasailClient":
         """Build a client with its own httpx.AsyncClient (Parasail timeouts and pool limits);
         close it with aclose(). The limits apply to httpx's default transport, so a custom
@@ -53,7 +56,7 @@ class ParasailClient:
         client: httpx.AsyncClient,
         *,
         request_id: Callable[[], str | None] = lambda: None,
-        on_result: ResultHook = lambda endpoint, status: None,
+        on_result: ResultHook = lambda endpoint, status, seconds: None,
     ) -> None:
         self._client = client
         self._request_id = request_id
@@ -76,13 +79,14 @@ class ParasailClient:
         Non-2xx responses are read (a transport error while reading -> transport_error()), closed and
         raised via normalize_upstream_error. A streamed 2xx response is returned open; the caller owns it.
         """
+        started = time.perf_counter()
         try:
             resp = await self._client.send(request, stream=stream)
         except httpx.TransportError:
-            self._on_result(endpoint, TRANSPORT_ERROR_STATUS)
+            self._on_result(endpoint, TRANSPORT_ERROR_STATUS, None)
             raise transport_error()
         try:
-            self._on_result(endpoint, str(resp.status_code))
+            self._on_result(endpoint, str(resp.status_code), time.perf_counter() - started)
         except BaseException:
             await resp.aclose()
             raise

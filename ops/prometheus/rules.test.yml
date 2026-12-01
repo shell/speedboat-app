@@ -52,3 +52,110 @@ tests:
       - eval_time: 8m
         alertname: OrgKeyRejected
         exp_alerts: []
+
+  # Parasail answers every chat call in 1.5-2s: p95 is above 1.5s, and after 5m the ticket fires.
+  - interval: 1m
+    input_series:
+      - series: 'upstream_request_duration_seconds_bucket{job="bff", endpoint="chat", le="1"}'
+        values: "0x20"
+      - series: 'upstream_request_duration_seconds_bucket{job="bff", endpoint="chat", le="1.5"}'
+        values: "0x20"
+      - series: 'upstream_request_duration_seconds_bucket{job="bff", endpoint="chat", le="2"}'
+        values: "0+10x20"
+      - series: 'upstream_request_duration_seconds_bucket{job="bff", endpoint="chat", le="+Inf"}'
+        values: "0+10x20"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: UpstreamLatencyHigh
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: UpstreamLatencyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              endpoint: chat
+            exp_annotations:
+              summary: "Parasail p95 time to response headers above 1.5s for 5m: the slowness is upstream, not in the BFF. If TTFTp95High fires without this, look at the BFF or the wait for the first token."
+
+  # A fast Parasail (everything under 1s) never fires, and neither does a slow models list.
+  - interval: 1m
+    input_series:
+      - series: 'upstream_request_duration_seconds_bucket{job="bff", endpoint="chat", le="1"}'
+        values: "0+10x20"
+      - series: 'upstream_request_duration_seconds_bucket{job="bff", endpoint="chat", le="+Inf"}'
+        values: "0+10x20"
+      - series: 'upstream_request_duration_seconds_bucket{job="bff", endpoint="models", le="1.5"}'
+        values: "0x20"
+      - series: 'upstream_request_duration_seconds_bucket{job="bff", endpoint="models", le="+Inf"}'
+        values: "0+10x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: UpstreamLatencyHigh
+        exp_alerts: []
+
+  # $0.50 a minute is $30/hour: above the $5/hour budget, firing once it has held for 15m.
+  - interval: 1m
+    input_series:
+      - series: 'llm_cost_usd_total{job="bff", model="m"}'
+        values: "0+0.5x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SpendRateHigh
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SpendRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: "Parasail spend above $5/hour for 15m (a budget placeholder): check model:llm_cost_usd_per_hour:rate5m for which model, and chat.stream_end logs by org_id for who."
+
+  # $0.01 a minute ($0.60/hour) stays under the budget.
+  - interval: 1m
+    input_series:
+      - series: 'llm_cost_usd_total{job="bff", model="m"}'
+        values: "0+0.01x30"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SpendRateHigh
+        exp_alerts: []
+
+  # Recording rules: per minute, 6 completed, 3 stopped by the user, 2 dropped; $0.06 spent; 600 output
+  # tokens over 30s of streaming. Success = 6 / (6 + 2), Stop excluded; cost per answer = 0.06 / 6.
+  - interval: 1m
+    input_series:
+      - series: 'llm_stream_outcomes_total{job="bff", model="m", outcome="completed"}'
+        values: "0+6x10"
+      - series: 'llm_stream_outcomes_total{job="bff", model="m", outcome="client_aborted"}'
+        values: "0+3x10"
+      - series: 'llm_stream_outcomes_total{job="bff", model="m", outcome="upstream_dropped"}'
+        values: "0+2x10"
+      - series: 'llm_cost_usd_total{job="bff", model="m"}'
+        values: "0+0.06x10"
+      - series: 'llm_tokens_total{job="bff", model="m", kind="completion"}'
+        values: "0+600x10"
+      - series: 'llm_stream_duration_seconds_sum{job="bff", model="m"}'
+        values: "0+30x10"
+    promql_expr_test:
+      - expr: model:llm_stream_success_ratio:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'model:llm_stream_success_ratio:rate5m{model="m"}'
+            value: 0.75
+      # round(): float noise (0.010000000000000004); it drops the metric name.
+      - expr: round(job:llm_cost_usd_per_answer:rate5m, 0.0001)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0.01
+      - expr: model:llm_generation_tokens_per_second:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'model:llm_generation_tokens_per_second:rate5m{model="m"}'
+            value: 20
+      - expr: round(model:llm_cost_usd_per_hour:rate5m, 0.0001)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{model="m"}'
+            value: 3.6
+

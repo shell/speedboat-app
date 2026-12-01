@@ -24,6 +24,11 @@ class Metrics:
         self.upstream_requests = Counter(
             "upstream_requests_total", "Upstream requests", ["endpoint", "status"], registry=registry
         )
+        # Parasail's own latency, apart from the BFF's: TTFT includes this plus the wait for the first token.
+        self.upstream_duration = Histogram(
+            "upstream_request_duration_seconds", "Time for Parasail to respond (chat: headers; models: body)",
+            ["endpoint"], buckets=(0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10), registry=registry,
+        )
         self.llm_ttft = Histogram(
             "llm_ttft_seconds", "Time to first token", ["model"],
             buckets=(0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10), registry=registry,
@@ -40,17 +45,21 @@ class Metrics:
         self.llm_active_streams = Gauge("llm_active_streams", "Active streams", registry=registry)
 
 
-def upstream_result_counter(
+def upstream_result_hook(
     metrics: Metrics, endpoints: Iterable[str], statuses: Iterable[str]
-) -> Callable[[str, str], None]:
+) -> Callable[[str, str, float | None], None]:
     """Pre-create upstream_requests_total{endpoint,status} at 0 (so alerts see the first
-    401/429/5xx as a 0 -> 1 step) and return the hook that counts one upstream result."""
+    401/429/5xx as a 0 -> 1 step) and return the hook that records one upstream result:
+    its count, and its response time when there was a response."""
     statuses = tuple(statuses)
     for endpoint in endpoints:
+        metrics.upstream_duration.labels(endpoint=endpoint)
         for status in statuses:
             metrics.upstream_requests.labels(endpoint=endpoint, status=status)
 
-    def on_result(endpoint: str, status: str) -> None:
+    def on_result(endpoint: str, status: str, seconds: float | None) -> None:
         metrics.upstream_requests.labels(endpoint=endpoint, status=status).inc()
+        if seconds is not None:
+            metrics.upstream_duration.labels(endpoint=endpoint).observe(seconds)
 
     return on_result

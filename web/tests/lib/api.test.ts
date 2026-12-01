@@ -174,15 +174,15 @@ test("fetchModels returns data and throws ApiError on failure", async () => {
 
 test("fetchConfig maps snake_case", async () => {
   const f = (async () =>
-    new Response(JSON.stringify({ faults_enabled: true, dashboard_url: "http://d" }))) as unknown as typeof fetch;
-  expect(await fetchConfig({ fetchImpl: f })).toEqual({ faultsEnabled: true, dashboardUrl: "http://d" });
+    new Response(JSON.stringify({ faults_enabled: true, dashboard_url: "http://d", parasail_dashboard_url: "http://p" }))) as unknown as typeof fetch;
+  expect(await fetchConfig({ fetchImpl: f })).toEqual({ faultsEnabled: true, dashboardUrl: "http://d", parasailDashboardUrl: "http://p" });
 });
 
 test("fetchConfig falls back on failure", async () => {
   const f = (async () => {
     throw new TypeError("x");
   }) as unknown as typeof fetch;
-  expect(await fetchConfig({ fetchImpl: f })).toEqual({ faultsEnabled: false, dashboardUrl: null });
+  expect(await fetchConfig({ fetchImpl: f })).toEqual({ faultsEnabled: false, dashboardUrl: null, parasailDashboardUrl: null });
 });
 
 test("newRequestId is a uuid", () => {
