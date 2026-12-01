@@ -7,7 +7,7 @@ import asyncpg
 
 from ..settings import _flag
 from ..keys.crypto import DEV_KEY_ENCRYPTION_KEY, SecretCipher
-from .seed_dev import DEFAULT_DEV_PASSWORD, seed_dev
+from .seed_dev import seed_dev
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
@@ -60,14 +60,6 @@ def check_kek(env: Mapping[str, str]) -> None:
         )
 
 
-def seed_password(env: Mapping[str, str]) -> str:
-    """The demo users' password. A secure (deployed) setup must not use the public default."""
-    password = env.get("DEV_SEED_PASSWORD") or DEFAULT_DEV_PASSWORD
-    if _flag(env.get("COOKIE_SECURE", "")) and password == DEFAULT_DEV_PASSWORD:
-        raise SystemExit("refusing to seed the default DEV_SEED_PASSWORD with COOKIE_SECURE set")
-    return password
-
-
 async def _run() -> None:
     check_kek(os.environ)
     conn = await asyncpg.connect(os.environ["MIGRATE_DATABASE_URL"])
@@ -79,7 +71,7 @@ async def _run() -> None:
         print(f"applied migrations: {applied}" if applied else "no new migrations")
         if os.environ.get("DEV_SEED") == "true":
             cipher = SecretCipher(os.environ.get("KEY_ENCRYPTION_KEY") or DEV_KEY_ENCRYPTION_KEY)
-            await seed_dev(conn, cipher, seed_password(os.environ))
+            await seed_dev(conn, cipher)
             print("seeded dev data")
     finally:
         await conn.close()

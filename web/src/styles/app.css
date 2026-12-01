@@ -1288,6 +1288,11 @@ textarea::placeholder {
   color: var(--text-tertiary);
 }
 
+.signin-password {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
 /* A button styled as a link: it fills the email field, it does not navigate. */
 .signin-account {
   padding: 0;

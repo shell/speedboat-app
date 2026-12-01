@@ -1,8 +1,9 @@
 import { Fragment, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError, login, type Me } from "../lib/api";
 
-// Seeded by the migrate step (DEV_SEED); the password is in the README.
+// Seeded by the migrate step (DEV_SEED=true). Public on purpose: this is a demo, and the mock spends nothing.
 const DEMO_ACCOUNTS = ["alice@acme.test", "bob@acme.test", "carol@globex.test", "nora@none.test"];
+const DEMO_PASSWORD = "demodemo";
 
 export function SignIn({ onSignedIn }: { onSignedIn(me: Me): void }) {
   const ids = { email: useId(), password: useId() };
@@ -70,6 +71,9 @@ export function SignIn({ onSignedIn }: { onSignedIn(me: Me): void }) {
               </button>
             </Fragment>
           ))}
+        </p>
+        <p className="signin-hint">
+          Password for all: <code className="signin-password">{DEMO_PASSWORD}</code>
         </p>
       </form>
     </div>

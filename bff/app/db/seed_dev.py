@@ -1,6 +1,6 @@
 """Dev-only seed: two orgs, four users, and Acme's mock Parasail key. Runs as the table owner
-(RLS does not apply) and is idempotent; passwords are re-hashed on every run, so changing
-DEV_SEED_PASSWORD takes effect on the next migrate."""
+(RLS does not apply) and is idempotent. The demo password is public on purpose (the sign-in
+page shows it); DEV_SEED=false is what keeps demo users out of a real deployment."""
 
 from uuid import UUID, uuid4
 
@@ -11,7 +11,7 @@ from ..keys.crypto import SecretCipher, key_aad
 from ..keys.service import split_secret
 
 MOCK_KEY = "psk-mock-mockkey"
-DEFAULT_DEV_PASSWORD = "speedboat"
+DEMO_PASSWORD = "demodemo"  # shown on the sign-in page (web/src/components/SignIn.tsx)
 
 # (email, org name or None, role). nora has no org, to show the refusal.
 USERS = (
@@ -22,7 +22,7 @@ USERS = (
 )
 
 
-async def seed_dev(conn: asyncpg.Connection, cipher: SecretCipher, password: str = DEFAULT_DEV_PASSWORD) -> None:
+async def seed_dev(conn: asyncpg.Connection, cipher: SecretCipher) -> None:
     async with conn.transaction():
         orgs = {name: await _org(conn, name) for name in ("Acme", "Globex")}
         users: dict[str, UUID] = {}
@@ -31,7 +31,7 @@ async def seed_dev(conn: asyncpg.Connection, cipher: SecretCipher, password: str
                 "INSERT INTO users (email, password_hash) VALUES ($1, $2) "
                 "ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash RETURNING id",
                 email,
-                hash_password(password),
+                hash_password(DEMO_PASSWORD),
             )
             if org is not None:
                 await conn.execute(

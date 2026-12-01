@@ -46,9 +46,9 @@ pending/firing there).
 
 ### Demo users
 
-Sign in from the app with one of these. The migrate step seeds them
-(`DEV_SEED=true`); every password is `speedboat` locally (`DEV_SEED_PASSWORD`
-overrides it, and must be set on a deploy).
+Sign in from the app with one of these; the password for all of them is
+`demodemo`, and the sign-in page shows it. The migrate step seeds them
+(`DEV_SEED=true`); set `DEV_SEED=false` anywhere real.
 
 | User | Org | Role | What you see |
 |---|---|---|---|
@@ -193,8 +193,8 @@ origin: the session cookie and the Origin check derive from it),
 volume only: changing it after the first boot makes existing keys
 undecryptable, and chat returns 500 until an admin re-enters the key) and
 `DEV_SEED=false`. The BFF (and `python -m app.db.migrate`) refuses to start
-with the dev master key when `COOKIE_SECURE=true`, and the migrate step refuses
-to seed the default demo password. There is no sign-up or invite flow: users
+with the dev master key when `COOKIE_SECURE=true`. The demo users' password
+is public, so `DEV_SEED=false` is required. There is no sign-up or invite flow: users
 exist only through the seed. All variables are listed in
 [`.env.example`](.env.example).
 
@@ -220,11 +220,9 @@ From the repo root, once:
 4. Generate public domains for `web` and `prometheus` (`railway domain --service <name>`).
    Generated domains are not part of the file. Do this before the secrets, so the
    deploy that the secrets trigger is the last one needed.
-5. Set the `app` secrets (generated inline; output goes to /dev/null so they never print). The demo password is
-   the one you hand to reviewers, so choose it yourself:
+5. Set the `app` secrets (generated inline; output goes to /dev/null so they never print):
    ```bash
    openssl rand -base64 32 | railway variable set KEY_ENCRYPTION_KEY --stdin --service app --skip-deploys >/dev/null
-   railway variable set DEV_SEED_PASSWORD --stdin --service app --skip-deploys   # type it, then Ctrl-D
    openssl rand -hex 24    | railway variable set APP_DB_PASSWORD --stdin --service app >/dev/null
    ```
    Do not change `KEY_ENCRYPTION_KEY` after the first seed (see "Production settings"). No separate redeploy is
@@ -259,7 +257,7 @@ CLI version through the shell's `$_`). `config apply` may print only "already up
 resources; check with `railway status`. Railway's Postgres template is Postgres 18 (local compose runs 17).
 
 Demo caveats (intentional):
-- Anyone with the URL and the demo password can sign in as alice, bob or carol. The mock spends nothing.
+- Anyone with the URL can sign in as alice, bob or carol: the password is on the sign-in page. The mock spends nothing.
 - `BFF_ENABLE_FAULTS=true` stays on as part of the observability showcase.
 - Prometheus is public with no auth and no volume; history resets on redeploy.
 

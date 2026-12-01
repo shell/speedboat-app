@@ -63,8 +63,6 @@ export default defineRailway(() => {
       // Secrets: set once with `railway variables`, never in this file.
       KEY_ENCRYPTION_KEY: preserve(),
       APP_DB_PASSWORD: preserve(),
-      // Demo users' password; migrate refuses the public default because COOKIE_SECURE is set.
-      DEV_SEED_PASSWORD: preserve(),
 
       PARASAIL_BASE_URL: "http://mock.railway.internal:3001",
       DEV_SEED: "true",

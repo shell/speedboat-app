@@ -104,7 +104,7 @@ Claude Code, used heavily.
 - **Kept nginx** as the same-origin proxy: the session cookie is `SameSite=Lax` on `/api`, the BFF checks `Origin` against `APP_PUBLIC_URL`, and the SPA calls relative URLs. Railway cannot route by path across services, and separate domains would need CORS and weaker cookies.
 - **IaC, not `railway.json`:** Config as Code is deprecated, so the deploy is `.railway/railway.ts` (`railway config plan` / `apply`). It has no keys for Dockerfile path or watch patterns, so each service's `rootDirectory` holds its Dockerfile and every push redeploys every service.
 - **Trade-off (RLS):** Railway Postgres has no init scripts, so `migrate` creates `app_user` (NOBYPASSRLS) itself. That puts the superuser URL in the app's env, because `preDeploy` uses the service's variables. The app never connects with it.
-- **Demo-only choices:** sign-in as seeded users with a demo password (`DEV_SEED_PASSWORD`, which the migrate step refuses to leave at its default on a TLS deploy), the mock upstream, fault injection left on, and a public unauthenticated Prometheus with no volume.
+- **Demo-only choices:** sign-in as seeded users with a public demo password (`demodemo`, shown on the sign-in page), the mock upstream, fault injection left on, and a public unauthenticated Prometheus with no volume.
 - **Status:** not applied yet. The raw `${{...}}` references in `railway.ts` are unverified until the first `railway config plan`; pushing to GitHub and provisioning on Railway are still pending.
 
 ## Anything you want a reviewer to know
@@ -122,7 +122,7 @@ Start with `README.md` → "Try it" and "Error drill". The fault panel makes eve
 5. **Logs:** `docker compose logs app` had zero matches for the demo password, `psk-mock-mockkey` and `sb_session=`. PASS.
 6. **Tests:** BFF `pytest` 287 passed against the compose Postgres (no skips); web `vitest` 122 passed; `tsc --noEmit` and `vite build` clean.
 
-Not verified here: the Railway deploy after this change (it needs `DEV_SEED_PASSWORD` set first) and the real Parasail API with an org key. RLS and key encryption are unchanged from the WorkOS version and covered by `tests/test_db_rls.py` and `tests/test_org_key_routes.py`.
+Not verified here: the real Parasail API with an org key. RLS and key encryption are unchanged from the WorkOS version and covered by `tests/test_db_rls.py` and `tests/test_org_key_routes.py`.
 
 ### Verification (clean clone, 2026-11-26)
 

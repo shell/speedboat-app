@@ -21,4 +21,4 @@ def test_malformed_stored_value_is_false_not_an_error(stored):
 
 def test_dummy_hash_matches_nothing_obvious():
     assert not verify_password("", DUMMY_HASH)
-    assert not verify_password("speedboat", DUMMY_HASH)
+    assert not verify_password("demodemo", DUMMY_HASH)
