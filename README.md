@@ -218,13 +218,14 @@ From the repo root, once:
    and mark it `preserve()` in the file.
 3. `railway config apply`. The first `app` deploy is expected to fail at pre-deploy (the migrate step refuses the dev
    `KEY_ENCRYPTION_KEY` with `COOKIE_SECURE`; nothing is migrated or seeded) until the secrets exist (step 5).
-4. Generate public domains for `web`, `dev-idp` and `prometheus` (dashboard, or `railway domain --service <name>`;
-   the CLI form is unverified). Generated domains are not part of the file. Do this before the secrets, so the
+4. Generate public domains for `web`, `dev-idp` and `prometheus` (`railway domain --service <name>`).
+   Generated domains are not part of the file. Do this before the secrets, so the
    deploy that the secrets trigger is the last one needed.
 5. Set the secrets, `dev-idp` first, then `app` (values are generated inline; output goes to /dev/null so they never print):
    ```bash
-   railway variables --service dev-idp --set "DEV_IDP_CLIENT_SECRET=$(openssl rand -hex 24)" >/dev/null
-   railway variables --service app --set "KEY_ENCRYPTION_KEY=$(openssl rand -base64 32)" --set "APP_DB_PASSWORD=$(openssl rand -hex 24)" >/dev/null
+   openssl rand -hex 24    | railway variable set DEV_IDP_CLIENT_SECRET --stdin --service dev-idp >/dev/null
+   openssl rand -base64 32 | railway variable set KEY_ENCRYPTION_KEY --stdin --service app --skip-deploys >/dev/null
+   openssl rand -hex 24    | railway variable set APP_DB_PASSWORD --stdin --service app >/dev/null
    ```
    Do not change `KEY_ENCRYPTION_KEY` after the first seed (see "Switch to real WorkOS"). No separate redeploy is
    needed. Once secrets exist, `railway config plan` may render secret-bearing values (`DATABASE_URL`): inspect it in
@@ -239,7 +240,7 @@ connections); the `app`, `mock` and `dev-idp` healthchecks pass on the first dep
 
 | Service | Variable | Value |
 |---|---|---|
-| app | `APP_PUBLIC_URL` | `https://${{web.RAILWAY_PUBLIC_DOMAIN}}` |
+| app | `APP_PUBLIC_URL` | `https://speedboat.penk.in` (`PUBLIC_HOST` in `railway.ts`) |
 | app | `COOKIE_SECURE` | `true` |
 | app | `WORKOS_API_BASE_URL` | `http://dev-idp.railway.internal:8081` |
 | app | `WORKOS_AUTHORIZE_BASE_URL` | `https://${{dev-idp.RAILWAY_PUBLIC_DOMAIN}}` |
@@ -248,8 +249,20 @@ connections); the `app`, `mock` and `dev-idp` healthchecks pass on the first dep
 | app | `MIGRATE_DATABASE_URL` | the Postgres superuser URL (migrate only) |
 | app | `DATABASE_URL` | `app_user` URL built from `APP_DB_PASSWORD` and the `postgres` `PG*` variables |
 | dev-idp | `DEV_IDP_ISSUER` | `http://dev-idp.railway.internal:8081/user_management/client_dev` |
-| dev-idp | `DEV_IDP_REDIRECT_URIS` | `https://${{web.RAILWAY_PUBLIC_DOMAIN}}/api/auth/callback` |
+| dev-idp | `DEV_IDP_REDIRECT_URIS` | callback on the generated web host and on `PUBLIC_HOST` |
 | web | `BFF_UPSTREAM` | `app.railway.internal:8000` |
+
+Custom domain (`speedboat.penk.in`, live demo): Railway IaC cannot register custom domains, so add it once with
+`railway domain speedboat.penk.in --service web --port 80` and declare it under `domains` in `railway.ts` so
+`apply` keeps it. Add the CNAME and the `_railway-verify` TXT record the command prints; on Cloudflare the CNAME
+must be **DNS only** until the certificate is issued. Once `web` has a custom domain,
+`${{web.RAILWAY_PUBLIC_DOMAIN}}` resolves to it, so `APP_PUBLIC_URL` and the dev-idp callbacks name hosts
+literally. Sign-in works on `APP_PUBLIC_URL` only (one origin for the cookie, the Origin check and the OAuth
+callback).
+
+CLI notes: run `railway config plan`/`apply` directly, not under `timeout` or another wrapper (the SDK checks the
+CLI version through the shell's `$_`). `config apply` may print only "already up to date" after creating
+resources; check with `railway status`. Railway's Postgres template is Postgres 18 (local compose runs 17).
 
 Demo caveats (intentional):
 - Anyone with the URL can sign in as alice, bob or carol. The mock spends nothing.

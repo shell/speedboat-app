@@ -93,7 +93,8 @@ export default defineRailway(() => {
 
       COOKIE_SECURE: "true",
       // unverified until `railway config plan`: raw references to other services' generated domains
-      APP_PUBLIC_URL: "https://${{web.RAILWAY_PUBLIC_DOMAIN}}",
+      // The one public origin (cookie, Origin check, OAuth redirect_uri). Literal, not a web reference.
+      APP_PUBLIC_URL: "https://" + PUBLIC_HOST,
       PROMETHEUS_PUBLIC_URL: "https://${{prometheus.RAILWAY_PUBLIC_DOMAIN}}",
       WORKOS_AUTHORIZE_BASE_URL: "https://${{dev-idp.RAILWAY_PUBLIC_DOMAIN}}",
       // unverified until `railway config plan`: reference to dev-idp's secret
