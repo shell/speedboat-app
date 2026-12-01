@@ -10,6 +10,8 @@ log_format json escape=json
 
 server {
     listen 80;
+    ${NGINX_LISTEN_V6}
+    resolver ${NGINX_RESOLVER} valid=10s;
     server_name _;
     root /usr/share/nginx/html;
 
@@ -17,7 +19,8 @@ server {
     client_max_body_size 1m;
 
     location /api/ {
-        proxy_pass http://app:8000;
+        set $bff http://${BFF_UPSTREAM};
+        proxy_pass $bff;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
         proxy_set_header X-Request-ID $req_id;

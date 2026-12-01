@@ -1,0 +1,17 @@
+# Sourced by /docker-entrypoint.sh before 20-envsubst-on-templates.sh. Do not exit.
+if [ -z "${NGINX_RESOLVER:-}" ]; then
+    _ns=$(awk '/^nameserver[[:space:]]/ {print $2; exit}' /etc/resolv.conf 2>/dev/null)
+    case "$_ns" in
+        *:*) NGINX_RESOLVER="[$_ns]" ;;
+        *) NGINX_RESOLVER="$_ns" ;;
+    esac
+    unset _ns
+fi
+export NGINX_RESOLVER
+
+if [ -s /proc/net/if_inet6 ]; then
+    NGINX_LISTEN_V6="listen [::]:80;"
+else
+    NGINX_LISTEN_V6=""
+fi
+export NGINX_LISTEN_V6
