@@ -104,7 +104,7 @@ Claude Code, used heavily.
 - **IaC, not `railway.json`:** Config as Code is deprecated, so the deploy is `.railway/railway.ts` (`railway config plan` / `apply`). It has no keys for Dockerfile path or watch patterns, so each service's `rootDirectory` holds its Dockerfile and every push redeploys every service.
 - **Trade-off (RLS):** Railway Postgres has no init scripts, so `migrate` creates `app_user` (NOBYPASSRLS) itself. That puts the superuser URL in the app's env, because `preDeploy` uses the service's variables. The app never connects with it.
 - **Demo-only choices:** public sign-in as seeded users via `dev-idp`, the mock upstream, fault injection left on, and a public unauthenticated Prometheus with no volume.
-- **Status:** not applied yet. The raw `${{...}}` references in `railway.ts` are unverified until the first `railway config plan`; the first apply is Task 5 of the deploy plan.
+- **Status:** not applied yet. The raw `${{...}}` references in `railway.ts` are unverified until the first `railway config plan`; pushing to GitHub and provisioning on Railway are still pending.
 
 ## Anything you want a reviewer to know
 

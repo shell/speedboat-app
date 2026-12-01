@@ -1,9 +1,11 @@
 import asyncio
 import os
+from collections.abc import Mapping
 from pathlib import Path
 
 import asyncpg
 
+from ..settings import _flag
 from ..keys.crypto import DEV_KEY_ENCRYPTION_KEY, SecretCipher
 from .seed_dev import seed_dev
 
@@ -48,7 +50,18 @@ async def ensure_app_role(conn: asyncpg.Connection, password: str, role: str = "
     )
 
 
+def check_kek(env: Mapping[str, str]) -> None:
+    """Refuse to migrate/seed with the dev master key on a secure (deployed) setup."""
+    kek = env.get("KEY_ENCRYPTION_KEY") or DEV_KEY_ENCRYPTION_KEY
+    if _flag(env.get("COOKIE_SECURE", "")) and kek == DEV_KEY_ENCRYPTION_KEY:
+        raise SystemExit(
+            "refusing to run the migrate step with the dev KEY_ENCRYPTION_KEY with COOKIE_SECURE "
+            "set: set a real KEY_ENCRYPTION_KEY first"
+        )
+
+
 async def _run() -> None:
+    check_kek(os.environ)
     conn = await asyncpg.connect(os.environ["MIGRATE_DATABASE_URL"])
     try:
         if pw := os.environ.get("APP_DB_PASSWORD"):

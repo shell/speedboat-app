@@ -214,7 +214,8 @@ From the repo root, once:
 2. `railway config plan`. Check the rendered `DATABASE_URL`, `APP_PUBLIC_URL`, `WORKOS_API_KEY` and
    `DEV_IDP_REDIRECT_URIS`. If raw `${{...}}` references are rejected, set that variable with `railway variables`
    and mark it `preserve()` in the file.
-3. `railway config apply`.
+3. `railway config apply`. The first `app` deploy is expected to fail at pre-deploy (the migrate step refuses the dev
+   `KEY_ENCRYPTION_KEY` with `COOKIE_SECURE`; nothing is migrated or seeded) until step 4 sets the secrets, which redeploys it.
 4. Set the secrets (the values are generated inline, never printed):
    ```bash
    railway variables --service app --set "KEY_ENCRYPTION_KEY=$(openssl rand -base64 32)" --set "APP_DB_PASSWORD=$(openssl rand -hex 24)"
