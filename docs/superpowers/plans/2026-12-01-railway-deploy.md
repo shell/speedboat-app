@@ -15,7 +15,7 @@
 - Local `docker compose up --build` with no `.env` must behave exactly as today (R10). Dockerfiles for `bff/`, `mock/` and `dev-idp/` are not changed. Railway overrides only their `start`.
 - No secret value is committed, printed in tool output or logged: KEK, `APP_DB_PASSWORD`, `DEV_IDP_CLIENT_SECRET`, the Postgres URL.
 - The app's runtime `DATABASE_URL` user is `app_user` (NOBYPASSRLS). Only `MIGRATE_DATABASE_URL` uses the superuser.
-- Private listeners bind `::`. Service names are exactly `web`, `app`, `postgres`, `mock`, `dev-idp`, `prometheus`, so the DNS names are `<name>.railway.internal`.
+- uvicorn listeners bind `0.0.0.0` (uvicorn's `::` is IPv6-only; new environments are dual-stack); the metrics server binds `::` (dual-stack); nginx's resolver uses `ipv6=off`. Service names are exactly `web`, `app`, `postgres`, `mock`, `dev-idp`, `prometheus`, so the DNS names are `<name>.railway.internal`.
 - Ports: web 80, app 8000 (+ metrics 9464), mock 3001, dev-idp 8081, prometheus 9090.
 - GitHub repo is private. The deploy branch is `master`, the repo's only branch.
 - Pushing to GitHub, creating the Railway project, and any `railway config apply` or variable set are outward-facing. Each needs the user's go-ahead.
@@ -127,7 +127,7 @@ git commit -m "feat(bff): Railway deploy hooks (METRICS_ADDR, app role bootstrap
 - [ ] **Step 2: Hook `15-speedboat-env.envsh`.**
   - It is sourced by the image entrypoint before `20-envsubst-on-templates.sh`.
   - `export NGINX_RESOLVER` is the env value if set. Otherwise it is the first `nameserver` from `/etc/resolv.conf`, wrapped as `[addr]` when it contains `:`.
-  - `export NGINX_LISTEN_V6="listen [::]:80;"` if `/proc/net/if_inet6` exists and is non-empty, else `""`.
+  - `export NGINX_LISTEN_V6="listen [::]:80;"` if `grep -q . /proc/net/if_inet6` succeeds (procfs files report size 0, so `-s` is always false), else `""`.
   - It must not `exit`, because it is sourced.
 
 - [ ] **Step 3: Dockerfile**
@@ -193,9 +193,9 @@ Expected: `SUCCESS` for the config and for the rules. The rule-test output ends 
 - [ ] **Step 1: Write `railway.ts`** with `defineRailway`, `project("speedboat", …)`, `postgres("postgres")`, and one `service()` per spec topology row.
   - **Source:** `source: github(REPO, { branch: "master", rootDirectory: <dir> })`. `REPO` is a constant set in Task 5.
   - **Start commands:**
-    - app: `uvicorn app.main:create_app_from_env --factory --host :: --port 8000 --no-access-log`
-    - mock: `uvicorn main:app --host :: --port 3001`
-    - dev-idp: `uvicorn main:app --host :: --port 8081`
+    - app: `uvicorn app.main:create_app_from_env --factory --host 0.0.0.0 --port 8000 --no-access-log`
+    - mock: `uvicorn main:app --host 0.0.0.0 --port 3001`
+    - dev-idp: `uvicorn main:app --host 0.0.0.0 --port 8081`
     - web and prometheus: none (the image defaults)
   - **Healthchecks:** app and mock `/healthz`, dev-idp `/healthz`, web `/`, prometheus `/-/ready`.
   - **app:** `preDeploy: "python -m app.db.migrate"`.
@@ -227,11 +227,13 @@ Expected: `SUCCESS` for the config and for the rules. The rule-test output ends 
 - [ ] **Step 3:** `railway init -n speedboat` (or link an existing project), then `railway config plan` from the repo root.
   - Check the rendered values for `DATABASE_URL`, `APP_PUBLIC_URL`, `WORKOS_API_KEY` and `DEV_IDP_REDIRECT_URIS`.
   - If the references do not render, use the spec's fallback: set `DATABASE_URL` once with `railway variables` and make it `preserve()`.
-- [ ] **Step 4 (ask first):** `railway config apply`. Then set the secrets:
-  - `railway variables --service app --set "KEY_ENCRYPTION_KEY=$(openssl rand -base64 32)" --set "APP_DB_PASSWORD=$(openssl rand -hex 24)"`
-  - and the same pattern for `dev-idp DEV_IDP_CLIENT_SECRET`
-- [ ] **Step 5:** generate domains for `web`, `dev-idp` and `prometheus` (`railway domain --service <name>` or the dashboard). Redeploy `app` and `dev-idp`, so the domain references resolve.
-- [ ] **Step 6: Verify on Railway**
+- [ ] **Step 4 (ask first):** `railway config apply`. The first `app` deploy fails at pre-deploy until the secrets exist (expected).
+- [ ] **Step 5:** generate domains for `web`, `dev-idp` and `prometheus` (`railway domain --service <name>` or the dashboard), before the secrets, so the last secrets deploy is the final one needed.
+- [ ] **Step 6:** set the secrets, `dev-idp` first, then `app`. Redirect output to /dev/null so values never reach tool output:
+  - `railway variables --service dev-idp --set "DEV_IDP_CLIENT_SECRET=$(openssl rand -hex 24)" >/dev/null`
+  - `railway variables --service app --set "KEY_ENCRYPTION_KEY=$(openssl rand -base64 32)" --set "APP_DB_PASSWORD=$(openssl rand -hex 24)" >/dev/null`
+  - No separate redeploy is needed. Note: `railway config plan` after secrets exist may render secret-bearing values (`DATABASE_URL`); inspect it in your own terminal and do not paste it anywhere.
+- [ ] **Step 7: Verify on Railway**
   - **Golden path:**
     - the web URL shows the sign-in page
     - the dev-idp picker sends you back to `/api/auth/callback`, and the cookie is `Secure; HttpOnly`
@@ -241,9 +243,13 @@ Expected: `SUCCESS` for the config and for the rules. The rule-test output ends 
   - **Deploy:**
     - the app deploy log shows `ensured app role` and the migrations before start
     - a redeploy says `no new migrations`
-  - **Database:** in the Postgres console, `SELECT rolbypassrls FROM pg_roles WHERE rolname='app_user'` returns `f`
+    - the `app`, `mock` and `dev-idp` healthchecks pass on the first deploy after the secrets
+  - **Database:**
+    - in the Postgres console, `SELECT rolbypassrls FROM pg_roles WHERE rolname='app_user'` returns `f`
+    - the `postgres` service has no public networking or TCP proxy (no `DATABASE_PUBLIC_URL`); remove it if present
+    - the app connects as `app_user`: `select usename, count(*) from pg_stat_activity where datname = current_database() group by 1` shows `app_user` connections
   - **Prometheus:**
     - the target `app.railway.internal:9464` is UP and the rules are loaded
     - the footer Metrics link opens the Prometheus domain
   - **Logs:** `railway logs --service app | grep -E 'psk-|Bearer|sb_session='` finds nothing.
-- [ ] **Step 7:** with the user's OK, put the URL in the "preview URL" line of `architecture-notes.md` (on top of their pending edit) and commit.
+- [ ] **Step 8:** with the user's OK, put the URL in the "preview URL" line of `architecture-notes.md` (on top of their pending edit) and commit.

@@ -194,8 +194,8 @@ through to the BFF, so setting them in `.env` is the whole switch:
 (`openssl rand -base64 32`; `app` and `migrate` both read it, so seeding with a
 custom key works on a fresh volume only: changing it after the first boot makes
 existing keys undecryptable, and chat returns 500 until an admin re-enters the key) and `DEV_SEED=false`. Register `<APP_PUBLIC_URL>/api/auth/callback`
-as a redirect URI in WorkOS. The BFF refuses to start with the dev master key
-when `WORKOS_API_BASE_URL` starts with `https://`. All variables are listed in
+as a redirect URI in WorkOS. The BFF (and `python -m app.db.migrate`) refuses to start with the dev master key
+when `WORKOS_API_BASE_URL` starts with `https://` or `COOKIE_SECURE=true`. All variables are listed in
 [`.env.example`](.env.example).
 
 ## Deploy to Railway
@@ -215,20 +215,25 @@ From the repo root, once:
    `DEV_IDP_REDIRECT_URIS`. If raw `${{...}}` references are rejected, set that variable with `railway variables`
    and mark it `preserve()` in the file.
 3. `railway config apply`. The first `app` deploy is expected to fail at pre-deploy (the migrate step refuses the dev
-   `KEY_ENCRYPTION_KEY` with `COOKIE_SECURE`; nothing is migrated or seeded) until step 4 sets the secrets, which redeploys it.
-4. Set the secrets (the values are generated inline, never printed):
+   `KEY_ENCRYPTION_KEY` with `COOKIE_SECURE`; nothing is migrated or seeded) until the secrets exist (step 5).
+4. Generate public domains for `web`, `dev-idp` and `prometheus` (dashboard, or `railway domain --service <name>`;
+   the CLI form is unverified). Generated domains are not part of the file. Do this before the secrets, so the
+   deploy that the secrets trigger is the last one needed.
+5. Set the secrets, `dev-idp` first, then `app` (values are generated inline; output goes to /dev/null so they never print):
    ```bash
-   railway variables --service app --set "KEY_ENCRYPTION_KEY=$(openssl rand -base64 32)" --set "APP_DB_PASSWORD=$(openssl rand -hex 24)"
-   railway variables --service dev-idp --set "DEV_IDP_CLIENT_SECRET=$(openssl rand -hex 24)"
+   railway variables --service dev-idp --set "DEV_IDP_CLIENT_SECRET=$(openssl rand -hex 24)" >/dev/null
+   railway variables --service app --set "KEY_ENCRYPTION_KEY=$(openssl rand -base64 32)" --set "APP_DB_PASSWORD=$(openssl rand -hex 24)" >/dev/null
    ```
-   Do not change `KEY_ENCRYPTION_KEY` after the first seed (see "Switch to real WorkOS").
-5. Generate public domains for `web`, `dev-idp` and `prometheus` (dashboard, or `railway domain --service <name>`;
-   the CLI form is unverified). Generated domains are not part of the file.
-6. Redeploy `app` and `dev-idp` so they pick up the domains and secrets. Pushes to `master` redeploy everything.
+   Do not change `KEY_ENCRYPTION_KEY` after the first seed (see "Switch to real WorkOS"). No separate redeploy is
+   needed. Once secrets exist, `railway config plan` may render secret-bearing values (`DATABASE_URL`): inspect it in
+   your own terminal and do not paste it anywhere. Pushes to `master` redeploy everything.
 
 Verify: sign in as alice, bob and carol; chat streams; the `sb_session` cookie is `Secure`; the app role is
 unprivileged (`select rolbypassrls from pg_roles where rolname = 'app_user'` returns `f`); the Prometheus target
-`app.railway.internal:9464` is UP.
+`app.railway.internal:9464` is UP; the `postgres` service has no public networking or TCP proxy (no
+`DATABASE_PUBLIC_URL`; remove it if present); the app connects as `app_user` (in the Postgres console,
+`select usename, count(*) from pg_stat_activity where datname = current_database() group by 1` shows `app_user`
+connections); the `app`, `mock` and `dev-idp` healthchecks pass on the first deploy after the secrets.
 
 | Service | Variable | Value |
 |---|---|---|
@@ -249,6 +254,7 @@ Demo caveats (intentional):
 - `BFF_ENABLE_FAULTS=true` stays on as part of the observability showcase.
 - Prometheus is public with no auth and no volume; history resets on redeploy.
 - Redeploying `dev-idp` rotates its signing keys and forgets refresh tokens, so signed-in users must sign in again.
+- Every push to `master` redeploys `dev-idp` (no watch patterns), which signs everyone out.
 
 To go real, change env vars only: set the `WORKOS_*` values, `PARASAIL_BASE_URL`, `DEV_SEED=false` and
 `BFF_ENABLE_FAULTS=false` (see the two sections above), then remove `mock` and `dev-idp` from `railway.ts`.
@@ -270,7 +276,7 @@ real API is unaffected.
 ## Layout
 
 ```
-web/              React + TS SPA (Vite build): src/, tests/ (mirrors src/), nginx.conf, Dockerfile
+web/              React + TS SPA (Vite build): src/, tests/ (mirrors src/), Dockerfile
 web/nginx/        nginx template (upstream and resolver from env) and its entrypoint hook
 bff/              FastAPI BFF: routes/ (HTTP only), chat/ (ChatService, RelayStream), parasail/ (client,
                   catalog, error + SSE mapping), auth/ (WorkOS client, JWT verify, sessions), keys/

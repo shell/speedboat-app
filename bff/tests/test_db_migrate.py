@@ -101,4 +101,5 @@ async def test_seed_dev_is_idempotent(migrated_db):
             "WHERE u.external_id = 'user_alice'"
         ) == 1
     finally:
+        await conn.execute("TRUNCATE orgs, users, memberships, sessions, org_api_keys CASCADE")
         await conn.close()

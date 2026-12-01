@@ -9,7 +9,7 @@ if [ -z "${NGINX_RESOLVER:-}" ]; then
 fi
 export NGINX_RESOLVER
 
-if [ -s /proc/net/if_inet6 ]; then
+if grep -q . /proc/net/if_inet6 2>/dev/null; then
     NGINX_LISTEN_V6="listen [::]:80;"
 else
     NGINX_LISTEN_V6=""

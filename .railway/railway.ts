@@ -31,7 +31,7 @@ export default defineRailway(() => {
 
   const mock = service("mock", {
     source: github(REPO, { branch: BRANCH, rootDirectory: "mock" }),
-    start: "uvicorn main:app --host :: --port 3001",
+    start: "uvicorn main:app --host 0.0.0.0 --port 3001",
     healthcheck: "/healthz",
     env: {
       PORT: "3001",
@@ -41,7 +41,7 @@ export default defineRailway(() => {
   // Exactly one replica: signing keys and refresh tokens live in memory.
   const devIdp = service("dev-idp", {
     source: github(REPO, { branch: BRANCH, rootDirectory: "dev-idp" }),
-    start: "uvicorn main:app --host :: --port 8081",
+    start: "uvicorn main:app --host 0.0.0.0 --port 8081",
     healthcheck: "/healthz",
     replicas: 1,
     env: {
@@ -57,7 +57,7 @@ export default defineRailway(() => {
 
   const app = service("app", {
     source: github(REPO, { branch: BRANCH, rootDirectory: "bff" }),
-    start: "uvicorn app.main:create_app_from_env --factory --host :: --port 8000 --no-access-log",
+    start: "uvicorn app.main:create_app_from_env --factory --host 0.0.0.0 --port 8000 --no-access-log",
     // Migrations, app_user role and the demo seed run before traffic. A failure keeps the old deploy.
     preDeploy: "python -m app.db.migrate",
     healthcheck: "/healthz",

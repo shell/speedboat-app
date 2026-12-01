@@ -89,7 +89,7 @@ Claude Code, used heavily.
   - Python runs one event loop on one core per process, and the per-chunk SSE work (parse, count, re-send) is CPU.
   - The upstream pool is capped at 100 connections per process (`DEFAULT_LIMITS`). On HTTP/1.1 each open stream holds one, so stream 101 waits 5s and then fails as 504 `upstream_unreachable`.
   - Adding uvicorn workers breaks the in-process Prometheus registry (it needs multiprocess mode), and each worker gets its own pool and catalog.
-  - Scaling replicas behind nginx needs an `upstream` block and DNS re-resolution: nginx resolves `app` once at startup.
+  - Scaling replicas behind nginx needs an `upstream` block and DNS re-resolution: nginx already re-resolves `app` at runtime (variable `proxy_pass` plus a `resolver`), so replicas need only an upstream that returns several addresses.
   - On the client, long transcripts re-render on every token delta. Over plain HTTP/1.1 a browser holds 6 connections per origin, and each SSE stream pins one.
 - **What I'd do about it:**
   - Per-user and per-org quotas (identity now exists), with nginx `limit_req` per user or IP.

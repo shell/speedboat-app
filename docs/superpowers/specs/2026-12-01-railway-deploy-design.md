@@ -48,7 +48,7 @@ one origin, for three reasons:
 
 | Fact | Source | Consequence |
 |---|---|---|
-| Private DNS is `<service>.railway.internal`. Environments created after 2025-10-16 are dual-stack IPv4/IPv6; older ones are IPv6-only. Private networking is available at runtime only, not during the build. | docs.railway.com/networking/private-networking/how-it-works | Bind private listeners to `::`. It costs nothing and also works in IPv6-only environments. No build step may call another service. |
+| Private DNS is `<service>.railway.internal`. Environments created after 2025-10-16 are dual-stack IPv4/IPv6; older ones are IPv6-only. Private networking is available at runtime only, not during the build. | docs.railway.com/networking/private-networking/how-it-works | Bind uvicorn to `0.0.0.0`: uvicorn's `::` is IPv6-only (asyncio sets IPV6_V6ONLY), and Railway's edge and healthchecks are documented against IPv4. New environments are dual-stack, so private IPv4 works; a legacy IPv6-only environment would need a dual-stack bind. The metrics server stays on `::` (prometheus_client's `::` is dual-stack). No build step may call another service. |
 | The internal DNS resolver address is **not documented**. | the same page | nginx reads its resolver from `/etc/resolv.conf` at container start instead of hard-coding one (R2). |
 | **Config as Code (`railway.json`/`.toml`) is deprecated.** New services cannot use it, and existing files stop being read on 2027-01-01. Its replacement is **Infrastructure as Code**: one `.railway/railway.ts` per project, applied with `railway config plan` / `railway config apply`. | docs.railway.com/infrastructure-as-code | The deploy is declared in `.railway/railway.ts`. We write no `railway.json` files. |
 | The IaC `service()` keys are `source: github(repo, {branch, rootDirectory})`, `start`, `preDeploy`, `healthcheck`, `healthcheckTimeout`, `replicas`, `env`, `domains`, `volumeMounts`. Databases come from `postgres(name)`, referenced as `db.env.DATABASE_URL`. Secrets kept outside the file use `preserve()`. **There is no key for the Dockerfile path, the builder or watch patterns. Generated `*.up.railway.app` domains are not part of the file.** | docs.railway.com/infrastructure-as-code/reference | Each service's `rootDirectory` points at a directory whose root holds its Dockerfile (Railway always builds a Dockerfile it finds). Generated domains are created once, with the CLI or dashboard. Every push redeploys every service (no watch patterns), which is acceptable for a demo. |
@@ -64,10 +64,10 @@ One Railway project, `speedboat`, with one environment, `production`.
 | Service | Root dir | Public | Listens | Role |
 |---|---|---|---|---|
 | `web` | `web/` | **yes** (the demo URL) | `:80` (v4, and v6 when available) | nginx serves the SPA and proxies `/api/` to `app.railway.internal:8000` |
-| `app` | `bff/` | no | `[::]:8000` HTTP, `[::]:9464` metrics | FastAPI BFF. `preDeploy` runs migrations and the seed. Healthcheck `/healthz` |
+| `app` | `bff/` | no | `0.0.0.0:8000` HTTP, `[::]:9464` metrics (dual-stack) | FastAPI BFF. `preDeploy` runs migrations and the seed. Healthcheck `/healthz` |
 | `postgres` | Railway Postgres | no | — | Volume-backed. The app connects as `app_user` |
-| `mock` | `mock/` | no | `[::]:3001` | The Parasail mock |
-| `dev-idp` | `dev-idp/` | **yes** (the browser opens its authorize/picker page) | `[::]:8081` | A WorkOS-shaped IdP. **Exactly 1 replica**, because its signing keys and refresh tokens live in memory |
+| `mock` | `mock/` | no | `0.0.0.0:3001` | The Parasail mock |
+| `dev-idp` | `dev-idp/` | **yes** (the browser opens its authorize/picker page) | `0.0.0.0:8081` | A WorkOS-shaped IdP. **Exactly 1 replica**, because its signing keys and refresh tokens live in memory |
 | `prometheus` | `ops/prometheus/` | yes (read-only UI) | `:9090` | Scrapes `app.railway.internal:9464` and evaluates `rules.yml` |
 
 ```
@@ -84,9 +84,9 @@ browser ──https──▶ prometheus ──scrape──▶ app.railway.intern
 - `app`, `mock` and `postgres` have no public domain.
 
 **R2 Private-network reachability.**
-- `app`, `mock` and `dev-idp` run uvicorn with `--host ::`, set through the `start` key in `railway.ts`. The Dockerfiles and compose are unchanged.
+- `app`, `mock` and `dev-idp` run uvicorn with `--host 0.0.0.0` (uvicorn's `::` is IPv6-only; new environments are dual-stack, so private IPv4 works; legacy IPv6-only environments would need a dual-stack bind), set through the `start` key in `railway.ts`. The Dockerfiles and compose are unchanged.
 - The BFF metrics server gets a new `METRICS_ADDR` setting (default `0.0.0.0`, `::` on Railway), passed to `start_http_server(addr=…)`.
-- nginx re-resolves the upstream at runtime:
+- nginx re-resolves the upstream at runtime (the `resolver` line uses `ipv6=off`, so only A records are used):
   - The upstream lives in a variable: `set $bff http://${BFF_UPSTREAM}; proxy_pass $bff;`.
   - The resolver is read from `/etc/resolv.conf` at container start, unless `NGINX_RESOLVER` is set.
   - nginx therefore starts while `app` is down, and follows `app` to its new address after a redeploy.

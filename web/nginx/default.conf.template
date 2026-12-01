@@ -11,7 +11,7 @@ log_format json escape=json
 server {
     listen 80;
     ${NGINX_LISTEN_V6}
-    resolver ${NGINX_RESOLVER} valid=10s;
+    resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
     server_name _;
     root /usr/share/nginx/html;
 
