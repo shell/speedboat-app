@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { Fragment, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError, login, type Me } from "../lib/api";
 
 // Seeded by the migrate step (DEV_SEED); the password is in the README.
@@ -8,6 +8,15 @@ export function SignIn({ onSignedIn }: { onSignedIn(me: Me): void }) {
   const ids = { email: useId(), password: useId() };
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+
+  // Replace whatever is in the email field, then move on to the password.
+  const pickAccount = (email: string) => {
+    if (emailRef.current) emailRef.current.value = email;
+    setError(null);
+    passwordRef.current?.focus();
+  };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -35,13 +44,13 @@ export function SignIn({ onSignedIn }: { onSignedIn(me: Me): void }) {
           <label className="field-label" htmlFor={ids.email}>
             Email
           </label>
-          <input id={ids.email} name="email" className="input" type="email" autoComplete="username" autoFocus required />
+          <input ref={emailRef} id={ids.email} name="email" className="input" type="email" autoComplete="username" autoFocus required />
         </div>
         <div className="field">
           <label className="field-label" htmlFor={ids.password}>
             Password
           </label>
-          <input id={ids.password} name="password" className="input" type="password" autoComplete="current-password" required />
+          <input ref={passwordRef} id={ids.password} name="password" className="input" type="password" autoComplete="current-password" required />
         </div>
         {error && (
           <p className="signin-error" role="alert">
@@ -51,7 +60,17 @@ export function SignIn({ onSignedIn }: { onSignedIn(me: Me): void }) {
         <button type="submit" className="btn btn-primary" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"}
         </button>
-        <p className="signin-hint">Demo accounts: {DEMO_ACCOUNTS.join(", ")}</p>
+        <p className="signin-hint">
+          Demo accounts:{" "}
+          {DEMO_ACCOUNTS.map((email, i) => (
+            <Fragment key={email}>
+              {i > 0 && ", "}
+              <button type="button" className="signin-account" onClick={() => pickAccount(email)}>
+                {email}
+              </button>
+            </Fragment>
+          ))}
+        </p>
       </form>
     </div>
   );

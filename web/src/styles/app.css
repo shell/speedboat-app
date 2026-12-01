@@ -1288,6 +1288,29 @@ textarea::placeholder {
   color: var(--text-tertiary);
 }
 
+/* A button styled as a link: it fills the email field, it does not navigate. */
+.signin-account {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent-primary);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-subtle);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.signin-account:hover {
+  text-decoration-color: currentColor;
+}
+
+.signin-account:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 /* ---------- Org key panel ---------- */
 
 .key-anchor {
