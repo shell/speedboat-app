@@ -7,6 +7,7 @@ from ..faults import Faults
 from ..obs.logging import log_event
 from ..obs.metrics import Metrics
 from ..parasail import Catalogs, ParasailClient, Pricing
+from ..parasail.errors import normalize_upstream_error
 from .stream import RelayStream, StreamStats
 from .telemetry import finish_stream, model_label
 
@@ -43,7 +44,11 @@ class ChatService:
         stats = StreamStats(model_label=model_label(model, known=catalog.knows(model)), started_at=started_at)
         pricing = catalog.pricing_for(model)
         context = {"org_id": str(identity.org_id), "user_id": str(identity.user_id), "key_id": str(key.key_id)}
-        stream = await self._parasail.open_chat_stream(payload, api_key=key.secret, simulate=faults.simulate)
+        # Both faults set: the simulated error arrives mid-stream after the drop point instead of up front.
+        midstream = faults.simulate is not None and faults.drop_after is not None
+        stream = await self._parasail.open_chat_stream(
+            payload, api_key=key.secret, simulate=None if midstream else faults.simulate
+        )
         self._metrics.llm_active_streams.inc()
         return RelayStream(
             stream,
@@ -52,6 +57,7 @@ class ChatService:
             drop_after=faults.drop_after,
             on_finish=lambda s: self._finish(s, pricing, request_id, context),
             clock=self._clock,
+            drop_error=normalize_upstream_error(faults.simulate, b"") if midstream else None,
         )
 
     def _finish(self, stats: StreamStats, pricing: Pricing | None, request_id: str, context: dict) -> None:

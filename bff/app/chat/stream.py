@@ -61,6 +61,7 @@ async def relay_stream(
     drop_after: int | None,
     on_finish: Callable[[StreamStats], None],
     clock: Callable[[], float] = time.monotonic,
+    drop_error: ApiError | None = None,
 ) -> AsyncGenerator[bytes, None]:
     """Re-emit upstream stream events as SSE frames; end with [DONE] or a single error event.
 
@@ -68,6 +69,9 @@ async def relay_stream(
     sends an in-stream error ("upstream_error", relayed as our normalized
     envelope, never raw), or the client goes away. The upstream stream is
     always closed and `on_finish` always runs exactly once.
+
+    An injected drop (`drop_after`) ends with `drop_error` when given (a simulated upstream error arriving
+    mid-stream, outcome "upstream_error"), else with the generic "upstream_dropped" error.
     """
     final = False  # outcome decided; an abort while sending the last frame keeps it
     try:
@@ -100,8 +104,10 @@ async def relay_stream(
                                 stats.injected = True
                                 break
         # Upstream ended without [DONE] (or failed mid-stream), or a drop was injected.
-        err = _dropped_error()
-        stats.outcome = StreamOutcome.UPSTREAM_DROPPED
+        err = drop_error if stats.injected and drop_error is not None else _dropped_error()
+        stats.outcome = (
+            StreamOutcome.UPSTREAM_DROPPED if err.type == ErrorType.UPSTREAM_DROPPED else StreamOutcome.UPSTREAM_ERROR
+        )
         stats.error_type = err.type
         final = True
         yield sse_error_event(err, request_id)
@@ -132,12 +138,19 @@ class RelayStream:
         drop_after: int | None,
         on_finish: Callable[[StreamStats], None],
         clock: Callable[[], float] = time.monotonic,
+        drop_error: ApiError | None = None,
     ) -> None:
         self._stream = stream
         self._stats = stats
         self._on_finish = on_finish
         self._gen = relay_stream(
-            stream, stats, request_id=request_id, drop_after=drop_after, on_finish=on_finish, clock=clock
+            stream,
+            stats,
+            request_id=request_id,
+            drop_after=drop_after,
+            on_finish=on_finish,
+            clock=clock,
+            drop_error=drop_error,
         )
         self._started = False
         self._closed = False

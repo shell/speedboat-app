@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from app.chat.stream import RelayStream, StreamStats, relay_stream
+from app.errors import ApiError, ErrorType
 from app.http_utils.sse import SseParser
 from app.parasail import ChatStream, Usage
 
@@ -27,11 +28,11 @@ async def collect(gen) -> list[str]:
     return out
 
 
-def run(upstream, *, drop_after=None, clock=None):
+def run(upstream, *, drop_after=None, drop_error=None, clock=None):
     stats = StreamStats(model_label="m", started_at=0.0)
     finished = []
     kwargs = {"clock": clock} if clock else {}
-    gen = relay_stream(upstream, stats, request_id="rid12345", drop_after=drop_after,
+    gen = relay_stream(upstream, stats, request_id="rid12345", drop_after=drop_after, drop_error=drop_error,
                        on_finish=finished.append, **kwargs)
     return gen, stats, finished
 
@@ -101,6 +102,24 @@ async def test_drop_after_beyond_answer_length_still_drops_at_the_end():
     assert len(got) == 4 and "[DONE]" not in got
     assert json.loads(got[3])["error"]["type"] == "upstream_dropped"
     assert stats.injected is True and stats.outcome == "upstream_dropped" and stats.chunks == 3
+    assert finished == [stats] and response.is_closed
+
+
+@pytest.mark.anyio
+async def test_drop_after_with_drop_error_emits_that_error_after_n_chunks():
+    async def agen():
+        for i in range(5):
+            yield frame(content(str(i)))
+        yield frame("[DONE]")
+
+    response = httpx.Response(200, content=agen())
+    upstream = ChatStream(response)
+    limited = ApiError(ErrorType.RATE_LIMITED, 429, "Rate limited by upstream.", True)
+    gen, stats, finished = run(upstream, drop_after=2, drop_error=limited)
+    got = await collect(gen)
+    assert [json.loads(p) for p in got[:2]] == [content("0"), content("1")]
+    assert len(got) == 3 and json.loads(got[2])["error"]["type"] == "rate_limited"
+    assert stats.injected is True and stats.outcome == "upstream_error" and stats.error_type == "rate_limited"
     assert finished == [stats] and response.is_closed
 
 
