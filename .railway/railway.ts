@@ -13,7 +13,7 @@
 // and declare it as preserve() here.
 import { defineRailway, github, postgres, preserve, project, service } from "railway/iac";
 
-const REPO = "OWNER/speedboat-app"; // set in Task 5 when the GitHub repo exists
+const REPO = "shell/speedboat-app";
 const BRANCH = "master";
 
 export default defineRailway(() => {
