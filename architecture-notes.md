@@ -110,44 +110,33 @@ Dependencies point one way: `routes → chat → parasail → errors`, with `obs
 
   The BFF opens upstream before responding, so pre-stream failures get a real HTTP status. After the first byte, the UI keeps the partial text marked Incomplete. `RelayStream.aclose()` is idempotent and `ClosingStreamingResponse` always calls it, so the upstream connection and the `llm_active_streams` gauge are released even when the response fails before iteration starts.
 - **What happens when the mock returns 429 (you can simulate this):** The BFF returns 429 `rate_limited`, marked retryable. The UI shows the request ID and Retry. The mock sends no `Retry-After`.
-- **New error types this round** (all in the one envelope; `UPSTREAM_UNAUTHORIZED` is removed, because there is no platform key left to misconfigure):
-  | `error.type` | Status | Retryable | When |
-  |---|---|---|---|
-  | `unauthenticated` | 401 | no | no, expired or revoked session |
-  | `forbidden` | 403 | no | member calls an admin route, or a bad `Origin` |
-  | `org_key_missing` | 409 | no | the org has no active key; chat and the catalog are blocked |
-  | `org_key_rejected` | 502 | no | Parasail answered 401 to the org's key |
-  | `model_not_available` | 403 | no | Parasail answered 403: valid key, model not allowed |
 - **What I'd add for production that I didn't add here:** Pre-first-byte retry with jittered backoff, a circuit breaker, nginx `limit_req`, and a React error boundary. The upstream pool is capped explicitly (`DEFAULT_LIMITS`: 100 connections per process). Stream 101 waits 5s and then fails as 504 `upstream_unreachable`; it deserves its own error type and a pool-wait metric.
 
 ## Observability
 
 - **Logs:** JSON on stdout. nginx writes an access line with `request_id`. The BFF writes one `http.request` line per request (uvicorn's own access log is off) and one `chat.stream_end` per stream (outcome, TTFT, duration, chunks, tokens, cost, error type, injected, and now `org_id`, `user_id`, `key_id`, so spend attributes to a tenant). Those ids are log fields only, never metric labels. Session cookies, passwords and org keys are never logged; sign-in writes `auth.login` and `auth.login_failed` (with a reason, never the email or password). A valid client `X-Request-ID` is kept, otherwise the edge mints one; it is forwarded upstream and returned in every error. Message content is never logged.
-- **Metrics:** HTTP requests and duration, `upstream_requests_total{endpoint,status}`, `upstream_request_duration_seconds{endpoint}` (Parasail's own response time: until the headers for chat, so TTFT minus this is the wait for the first token), TTFT and stream-duration histograms, `llm_stream_outcomes_total{outcome}`, tokens, cost, active streams. Served on an internal port nginx doesn't route. The `model` label is a catalog id or `other`, and the route label is the matched template or `other`, so cardinality is bounded. Outcome and upstream-status series are pre-created at 0, so the first failure is a 0 → 1 step. Two dashboards: "Service health" and "Parasail usage" (per-endpoint calls and latency; per-model traffic, success ratio, output and generation tokens/s, spend per hour; cost per answer), built on named recording rules.
-- **Traces (if any):** None; with this few hops, request IDs suffice.
+- **Metrics:**
+  | Layer | Metrics | Answers |
+  | --- | --- | --- |
+  | Edge (RED) | `bff_http_requests_total{route,method,status}`, `bff_http_request_duration_seconds{route}` | Is the BFF serving requests? |
+  | Upstream | `upstream_requests_total{endpoint,status}`, `upstream_request_duration_seconds{endpoint}` | Is Parasail healthy, measured separately from the BFF? |
+  | LLM | `llm_ttft_seconds`, `llm_stream_duration_seconds`, `llm_stream_outcomes_total{model,outcome}`, `llm_tokens_total`, `llm_cost_usd_total`, `llm_active_streams` | Are users getting answers? How fast? At what cost? |
+- **Traces (if any):** request IDs for now.
 - **What I'd alert on first:**
-  - `OrgKeyRejected`: Parasail returned 401 to an org's key. A **ticket**, not a page (it replaced `UpstreamUnauthorized`, which paged): one org's revoked key must not wake anyone, and the org's admin is the one who can fix it. The log lines carry the `org_id`.
   - `UpstreamErrorRateHigh`: 5xx/429/transport errors above 5% for 2m.
   - `StreamDropRateHigh`: drops above 5% for 2m. A dropped stream still logs HTTP 200, so this alert is the only signal.
   - `TTFTp95High`: above 2s for 5m, raised as a ticket.
   - `UpstreamLatencyHigh`: Parasail's p95 time to chat response headers above 1.5s for 5m, a ticket. With `TTFTp95High` it says whose slowness it is: both firing points at Parasail, TTFT alone at the BFF or the wait for the first token.
-  - `SpendRateHigh`: spend above $5/hour for 15m, a ticket. The threshold is a budget placeholder; the per-model panel and `chat.stream_end` logs by `org_id` say which model and who.
-
-  Rules are unit-tested with `promtool`. Known gaps are in `NOTES.md`.
 
 ## Tradeoffs I'd defend
 
-1. **nginx in front of the BFF**, rather than FastAPI serving the SPA. The edge mints request IDs, caches assets, and is where TLS, HTTP/2, `limit_req` and replicas go at 10×. Cost: a hop that can buffer SSE, which is why `scripts/check-stream.sh` asserts the first event arrives in under 0.6s.
-2. **A framework-free core with injected hooks.** Domain code raises one `ApiError`; only `error_handlers.py` turns it into HTTP. The Parasail client reports results through a callable instead of owning metrics. Cost: a little indirection in `main.py`. Gain: every stream path (drop, abort, never-started) is unit-tested without a server, with `httpx.MockTransport` standing in for Parasail.
-3. **The Prometheus UI as the dashboard**, not Grafana. One fewer service; the panels are Python lists rendered into two `/graph?g0…` links (service health, Parasail usage). Cost: panels stack in one column without titles (named recording rules stand in for them), and the URL format is tied to the Prometheus version.
-4. **Server-side sessions over stateless JWT cookies.** A row per session makes revocation, role changes and "sign out everywhere" one statement, and the cookie carries nothing but a random id. Cost: one indexed Postgres read per request on the hot path. A signed-JWT cookie is cheaper but cannot be revoked before expiry.
-5. **RLS on top of BFF scoping.** Belt and braces on the table that holds secrets: a missed `WHERE org_id` still returns nothing, and a bypassed RLS (owner or `BYPASSRLS` role) is still held by the predicate. The app role is not checked at startup; the compose `app_user` is the only guard there. Cost: every org query needs `org_tx`, which costs a transaction and a `set_config`.
-6. **Passwords in the app, not an external IdP.** Every part of the sign-in path runs locally and is tested end to end, with stdlib scrypt and no new dependency. Cost: the app owns credential storage, throttling and reset, which an IdP would take over, and there is no SSO. Moving to an IdP later replaces only the password check; sessions, roles and tenancy stay.
-7. **Changing the vendored mock.** It hashed only the last user message, so a re-run after a system-prompt edit returned identical text and Compare looked broken. One line now hashes the system prompt too (documented).
+1. Using Java/C#/Golang instead of Python. I chose python here, so it would be easier to argue and fast to develop this prototype, but for real workload concurrency model, CPU(json.loads), in-process prometheus are real pain.
+2. **nginx in front of the BFF**, rather than FastAPI serving the SPA. For this take home to mimic more realistic architecture w/ streaming.
+3. **The Prometheus:** as a metrics collector as quick and dirty solution to calculate metrics and counters, alerts. Alternative would be to write in-house tool, but why?
+4. Chat module is separate from the Parasail client: One handles interfacing with API and another is streaming-related concerns of a chat. Can be reused in other places.
 
 ## What I'd build next
 
-- **Resilience first:** pre-first-byte retry with jittered backoff that honors `Retry-After`, a retry budget, and a "retrying 2/3" state in the UI. The most visible failure on a rate-limited key, contained in the BFF.
-- **Auth hardening second:** login throttling and lockout; invites and password reset; validate a key upstream on save; per-user and per-org quotas (a member can still spend the whole org key); a 409 instead of a 500 when two admins replace the key at once; an expired-session sweep; a multi-version KEK for rotation, then KMS; `auth_events_total`; then SSO through an IdP. Then tenant-scoped server history (the RLS pattern is already there).
-- **OTel traces third:** worth it once there are more hops.
-- **Scale:** TLS with HTTP/2 at nginx (over HTTP/1.1 a browser holds 6 connections per origin, and each SSE stream pins one), then app replicas behind an nginx `upstream` block, one worker each (Python uses one core per process), scraped individually or via Prometheus multiprocess mode. HTTP/2 to Parasail only once connection count is shown to hurt.
+- **Resilience first:** Retry logic, circuit breakers, SSE heartbeats.
+- **Scale:** HTTP/2(many streams per connection), graceful shutdown(close SSE streams).
+- **Rate limiting:** per-org or per-api-key rate limit controls, gateway-level limits or redis counters(token bucket)
